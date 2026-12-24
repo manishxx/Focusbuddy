@@ -15,6 +15,8 @@
  * - Startup gets the notification state from the port (AC-32 start repeat, leftover
  *   fb.* notifications); `idle` events are back-dated by idleThresholdSec (D-023, F7).
  */
+import { classifyPreliminary } from "../../core/observation";
+import type { Classification, Observation } from "../../core/observation";
 import { defaultPreferences } from "../../core/storage/defaults";
 import {
   buildSnapshot,
@@ -28,7 +30,7 @@ import {
   type SessionInput,
 } from "../../core/session";
 import type { Clock } from "../../core/clock";
-import type { ActiveState, Preferences } from "../../core/types";
+import type { ActiveSession, ActiveState, Preferences } from "../../core/types";
 import { errorCode } from "../storage/idb";
 import type { DiagRepo, PrefsRepo } from "../storage/kvRepos";
 import { STORAGE_DELETED } from "../storage/kvLock";
@@ -62,6 +64,19 @@ export type EngineOptions = {
   safeMode?: boolean;
   /** The reducer; tests inject one to drive effects the Day 07 reducer never emits. */
   reduce?: typeof reduceSession;
+  /**
+   * The relevance classifier handed to the reducer (ARCHITECTURE §5.3). Day 09 uses
+   * `classifyPreliminary` (OBSERVATION_SPEC §9); Day 11 replaces it.
+   */
+  classify?: (obs: Observation, session: ActiveSession) => Classification;
+  /** The cap storage was opened with; the reducer holds `segSeq` at `cap - 1` (D-032). */
+  segmentCap?: number;
+  /**
+   * Called after every input with the resulting state, so the shell can keep the
+   * observation gate in step with it (OBSERVATION_SPEC §2.2). Never throws out:
+   * a failing hook must not fail the input.
+   */
+  onState?: (state: ActiveState | null) => void;
 };
 
 export interface Engine {
@@ -92,6 +107,7 @@ async function appendDiag(diag: DiagRepo, codes: readonly string[]): Promise<voi
 export function createEngine(options: EngineOptions): Engine {
   const { repos, ports, clock, newId } = options;
   const reduce = options.reduce ?? reduceSession;
+  const classify = options.classify ?? classifyPreliminary;
   const notices: Notice[] = (options.notices ?? []).map((n) => ({ code: n.code, at: n.at }));
   let lastSummaryId: string | undefined;
   let lastPublished: string | null = null;
@@ -105,6 +121,15 @@ export function createEngine(options: EngineOptions): Engine {
       () => undefined,
     );
     return result;
+  }
+
+  function notifyState(state: ActiveState | null): void {
+    if (options.onState === undefined) return;
+    try {
+      options.onState(state);
+    } catch {
+      // A shell hook must never fail an input.
+    }
   }
 
   function addNotice(code: Notice["code"], at: number): void {
@@ -171,6 +196,19 @@ export function createEngine(options: EngineOptions): Engine {
         if (!r.ok && !r.errors.includes("segment:duplicate_seq")) codes.push("E_SEGMENT_INVALID");
         return;
       }
+      case "CloseSegment": {
+        if (repos.segments === null) return;
+        // D-031: the repository's close path. `append` never overwrites a row, so this
+        // is the only way `end` reaches storage. D-032: the close names its `seq` and
+        // the repository refuses any other row — a mismatch means effects were lost
+        // between persist and run, which would otherwise credit one host's minutes to
+        // another, so it earns its own code. An already-closed row is a crash replay:
+        // success, no code.
+        const outcome = await repos.segments.closeSegment(fx.sessionId, fx.seq, fx.end);
+        if (outcome === "stale") codes.push("E_FX_SEGMENT_STALE");
+        else if (outcome === "refused") codes.push("E_FX_SEGMENT");
+        return;
+      }
       case "Diag":
         codes.push(fx.code);
         return;
@@ -187,6 +225,9 @@ export function createEngine(options: EngineOptions): Engine {
     PublishSnapshot: "E_FX_SNAPSHOT",
     BuildSummaryAndPurgeRaw: "E_FX_SUMMARY",
     AppendSegment: "E_FX_SEGMENT",
+    // A thrown close is a segment write that really failed (OBSERVATION_SPEC §7 lists
+    // no separate code for it; `E_FX_SEGMENT_STALE` is for a refused, not a failed, close).
+    CloseSegment: "E_FX_SEGMENT",
     Diag: "E_FX_DIAG",
   };
 
@@ -257,6 +298,8 @@ export function createEngine(options: EngineOptions): Engine {
         privateNotifications: prefs.privateNotifications,
         defaultMode: prefs.defaultMode,
         newId,
+        classify,
+        ...(options.segmentCap !== undefined && { segmentCap: options.segmentCap }),
       });
     } catch {
       await appendDiag(repos.diag, ["E_REDUCER_THREW"]);
@@ -267,6 +310,9 @@ export function createEngine(options: EngineOptions): Engine {
     }
     const failed = await persist(state, hadRecord, result, now);
     if (failed !== null) return failed;
+    // The gate follows the state, not the command: "on" only for an ACTIVE session
+    // (OBSERVATION_SPEC §2.2), so null, ENDING, PAUSED and ON_BREAK all turn it off.
+    notifyState(result.state);
     await runEffects(result.effects, result.state);
     return { ok: true, ...(result.data !== undefined && { data: result.data }) };
   }

@@ -2,6 +2,7 @@
 // ticks and restarts with random time advances keep the §5.1.1 invariants.
 // Seeded PRNG, so a failure is reproducible from the printed seed.
 import { describe, expect, it } from "vitest";
+import { classifyPreliminary } from "../../../src/core/observation";
 import { reduceSession } from "../../../src/core/session/reducer";
 import { buildSessionRecord } from "../../../src/core/session/summary";
 import { elapsedMs, endsAt, openPause, pausedMs, remainingMs, totalMs } from "../../../src/core/session/time";
@@ -79,6 +80,7 @@ function simulate(seed: number, steps: number): void {
       privateNotifications,
       defaultMode: "gentle",
       newId: () => `id${++ids}`,
+      classify: classifyPreliminary,
     });
     const where = `seed ${seed} step ${i} ${JSON.stringify(input)}`;
     if (res.error !== undefined) {

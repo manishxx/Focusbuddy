@@ -16,7 +16,12 @@ export default defineConfig({
         "src/shell/storage/**/*.ts",
         "src/shell/engine/**/*.ts",
         "src/shell/messaging/**/*.ts",
+        "src/shell/observation/**/*.ts",
         "src/shell/adapters/chromeVersion.ts",
+        // m12: the two adapters with real logic in them (a port wrapper and the
+        // injection guards). The `chrome*` factories inside them are e2e-only.
+        "src/shell/adapters/tabs.ts",
+        "src/shell/adapters/inject.ts",
         "src/shell/boot.ts",
       ],
       exclude: ["src/core/**/*.json"],

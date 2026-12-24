@@ -6,8 +6,9 @@
  *   2. envelope validation (§1): exactly {v: 1, id, type, payload} (+ optional nonce),
  *      read from a plain-data snapshot; anything else → invalid_message.
  *   3. dispatch: session.* / break.* go to the engine; prefs.get and diag.get are
- *      queued reads; parse.intent runs the pure parser and stores nothing. Other
- *      contract types → not_implemented; unknown → unknown_type.
+ *      queued reads; parse.intent runs the pure parser and stores nothing;
+ *      data.deleteAll runs the delete-all flow (DATA_MODEL §6). Other contract types
+ *      → not_implemented; unknown → unknown_type.
  * Replies carry error codes only, never free text.
  */
 import { DEFAULT_PLANNED_MIN, parseIntent, SITES, TEXT_MAX } from "../../core/parser";
@@ -77,7 +78,25 @@ export type RouterDeps = {
    * Defaults to `-new Date().getTimezoneOffset()`; core never reads a time zone.
    */
   tzOffsetMin?: () => number;
+  /**
+   * `data.deleteAll` (DATA_MODEL §6, AC-12). Absent → the command replies
+   * `not_implemented`, as it did before Day 09.
+   */
+  deleteAll?: (options: {
+    resetPreferences: boolean;
+  }) => Promise<{ failed: readonly string[]; canRevokeHost: boolean }>;
 };
+
+/** API_CONTRACTS §3: `data.deleteAll` takes exactly `{resetPreferences: boolean}`. */
+export function parseDeleteAllPayload(payload: unknown): { ok: true; resetPreferences: boolean } | { ok: false } {
+  const snap = trySnapshot(payload);
+  if (!snap.ok || !isPlainObject(snap.value)) return { ok: false };
+  const keys = Object.keys(snap.value);
+  if (keys.length !== 1 || keys[0] !== "resetPreferences" || typeof snap.value.resetPreferences !== "boolean") {
+    return { ok: false };
+  }
+  return { ok: true, resetPreferences: snap.value.resetPreferences };
+}
 
 /** How long parse.intent waits for preferences before using the defaults (review F14). */
 export const PREFS_WAIT_MS = 300;
@@ -200,6 +219,13 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
       }
       const entries = await engine.run((repos) => repos.diag.list());
       return { id, ok: true, data: { entries } };
+    }
+    if (type === "data.deleteAll" && deps.deleteAll !== undefined) {
+      const parsed = parseDeleteAllPayload(payload);
+      if (!parsed.ok) return err(id, "invalid_message");
+      const out = await deps.deleteAll({ resetPreferences: parsed.resetPreferences });
+      // AC-12: the reply says what failed, so the page can tell the user plainly.
+      return { id, ok: true, data: { failed: [...out.failed], canRevokeHost: out.canRevokeHost } };
     }
     if (CONTRACT_TYPES.includes(type)) return err(id, "not_implemented");
     return err(id, "unknown_type");

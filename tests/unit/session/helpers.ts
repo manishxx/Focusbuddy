@@ -1,5 +1,6 @@
 // Shared helpers for the session reducer tests.
 import { expect } from "vitest";
+import { classifyPreliminary } from "../../../src/core/observation";
 import { reduceSession } from "../../../src/core/session/reducer";
 import type { Effect, ReduceContext, ReduceResult, SessionInput } from "../../../src/core/session/types";
 import { validateActiveState } from "../../../src/core/storage/validate";
@@ -10,7 +11,14 @@ export const MIN = 60_000;
 
 export function ctx(now: number, over: Partial<ReduceContext> = {}): ReduceContext {
   let n = 0;
-  return { now, privateNotifications: false, defaultMode: "gentle", newId: () => `s${++n}`, ...over };
+  return {
+    now,
+    privateNotifications: false,
+    defaultMode: "gentle",
+    newId: () => `s${++n}`,
+    classify: classifyPreliminary,
+    ...over,
+  };
 }
 
 export const draft = (over: Record<string, unknown> = {}) => ({

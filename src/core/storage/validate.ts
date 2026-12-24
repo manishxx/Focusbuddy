@@ -88,6 +88,8 @@ export const REASON_CODES: readonly [ReasonCode, ...ReasonCode[]] = [
   "not_allowed_no_match",
   "ai",
   "ephemeral",
+  // Day 09 only (OBSERVATION_SPEC §9); removed on Day 11 with §5.3 steps 4–10.
+  "unclassified",
 ];
 /** Invariant 2: segments with these reasons (or class EXCLUDED) never have a host. */
 export const HOSTLESS_REASONS: readonly [ReasonCode, ...ReasonCode[]] = ["excluded", "internal", "ephemeral"];
@@ -181,8 +183,6 @@ export function isValidHhmm(v: unknown): v is string {
 
 /** Record ids: random tokens (e.g. crypto.randomUUID()); never user text. */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** current.obsKey is a hash (ARCHITECTURE §5 step 8), never a raw title. */
-const OBS_KEY = /^[A-Za-z0-9+/=_:-]{1,128}$/;
 
 /** Keys never accepted in a record-like map, even if they would pass its key check. */
 export const FORBIDDEN_MAP_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
@@ -593,16 +593,25 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
     const t = opt(n, k, (y) => c.time(y, `${p}.notified.${k}`));
     if (t !== undefined) notified[k] = t;
   }
+  // v1.5 (D-028, D-031): {segmentSeq, tabId, host?, class, reason, since}. `obsKey` is
+  // gone, and strictness means an old-shaped record (with obsKey, or without `reason`)
+  // fails and is ended as corrupt.
   const current = opt(o, "current", (x) => {
-    const q = c.obj(x, `${p}.current`, ["segmentSeq", "tabId", "obsKey", "class", "since"]);
-    const obsKey = q.obsKey; // read once (review F1)
-    if (typeof obsKey !== "string" || !OBS_KEY.test(obsKey)) c.fail(`${p}.current.obsKey`, "invalid_obs_key");
+    const q = c.obj(x, `${p}.current`, ["segmentSeq", "tabId", "class", "reason", "since"], ["host"]);
+    const host = opt(q, "host", (y) => c.host(y, `${p}.current.host`));
+    const cls = c.oneOf(q.class, `${p}.current.class`, RELEVANCE_CLASSES);
+    const reason = c.oneOf(q.reason, `${p}.current.reason`, REASON_CODES);
+    // Invariant 2: the open segment follows the same host rule as a stored segment.
+    if (host !== undefined && (cls === "EXCLUDED" || HOSTLESS_REASONS.includes(reason))) {
+      c.fail(`${p}.current.host`, "forbidden_for_reason");
+    }
     return {
       segmentSeq: c.int(q.segmentSeq, `${p}.current.segmentSeq`, 0),
       tabId: c.int(q.tabId, `${p}.current.tabId`),
-      obsKey: typeof obsKey === "string" ? obsKey : "",
-      class: c.oneOf(q.class, `${p}.current.class`, RELEVANCE_CLASSES),
+      class: cls,
+      reason,
       since: c.time(q.since, `${p}.current.since`),
+      ...(host !== undefined && { host }),
     };
   });
   const lastRelevant = opt(o, "lastRelevant", (x) => {

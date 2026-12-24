@@ -5,8 +5,10 @@ executive function to start tasks, notice when they drift, and get back to them.
 It is a Chrome extension (Manifest V3). It works offline, keeps data on your device,
 and uses AI only if you turn it on.
 
-> **Status:** Day 5 of a 30-day V1 programme: design approved and the code scaffold is in place.
-> No features work yet, so there's nothing useful to install. See [project-management/CURRENT_STATE.md](project-management/CURRENT_STATE.md).
+> **Status:** Day 9 of a 30-day V1 programme. Working so far: storage, the session state machine,
+> the sentence parser, and activity monitoring. Nothing is judged as relevant or distracting yet
+> (the classifier is Day 11) and there is no user interface yet (Day 13), so there is still nothing
+> useful to install. See [project-management/CURRENT_STATE.md](project-management/CURRENT_STATE.md).
 
 Focus Buddy is not a medical device and does not diagnose or treat ADHD.
 
@@ -47,6 +49,8 @@ To try the build by hand, open `chrome://extensions`, turn on Developer mode, ch
 | `check:secrets` | Scans files git knows about (or `-- --dir dist`) for private keys, tokens, password literals and secret-looking files |
 | `test` / `test:coverage` | Vitest; coverage needs at least 80 % of lines in `src/core/` |
 | `e2e:smoke` | Puppeteer smoke test against local Chrome. Set `CHROME_PATH` to use another binary |
+| `e2e:session` | Real-Chrome session test: two service-worker restarts, AC-01 and AC-02 |
+| `e2e:observation` | Real-Chrome monitoring test: AC-17, AC-18, AC-20, AC-21 and "delete all data" |
 
 Layout: `src/core` is pure TypeScript with no `chrome.*`; `src/shell` is the service
 worker; `src/ui` holds the React pages; `src/offscreen` and `src/content` hold the audio

@@ -10,7 +10,10 @@
  * break and continue entries are per occurrence: a new break, a break extension
  * (BR-3 reset) or a new absence auto-pause clears them.
  */
-import type { ActiveSession, ActiveState, EndReason, Notified } from "../types";
+import type { Observation } from "../observation/types";
+import { SEGMENT_CAP } from "../storage/limits";
+import { HOSTLESS_REASONS } from "../storage/validate";
+import type { ActiveSession, ActiveState, EndReason, Notified, Segment } from "../types";
 import { parseEmpty, parseMinutes, parseNote, parseStartPayload } from "./draft";
 import { alarmsFor, clearAllAlarms, notificationIds, presentation } from "./present";
 import {
@@ -599,6 +602,108 @@ function withStartRepeat(st: ActiveState, input: StartupInput, ctx: Ctx): Reduce
   return ok(next, [...fx, ...show(next, ctx)]);
 }
 
+// ---- observation (OBSERVATION_SPEC §3.3) ----
+
+/**
+ * One context change of the focused window's active tab.
+ *
+ * The gate (§2.2) should already have stopped this when no ACTIVE session exists;
+ * the state check below is the second line of defence, so a race can never record
+ * activity for a paused, on-break, ending or absent session.
+ *
+ * Invariant 2 is enforced here, not only in the validator: a host is kept only when
+ * the class is not EXCLUDED and the reason is not `excluded`, `internal` or
+ * `ephemeral`. Nothing title-derived is written (D-028): `current` holds a tab id, a
+ * host, a class and a time, and the dedup key stays in the shell's memory.
+ */
+function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): ReduceResult {
+  if (st === null) return ok(null, []);
+  // ENDING, PAUSED and ON_BREAK record nothing (ARCHITECTURE §5.1.1).
+  if (st.session.state !== "ACTIVE") return ok(st, []);
+  const auto = autoEnd(st, ctx);
+  if (auto !== null) return auto;
+  const s = st.session;
+  const { class: cls, reason } = ctx.classify(obs, s);
+  const hostless = cls === "EXCLUDED" || HOSTLESS_REASONS.includes(reason) || obs.host === undefined;
+  const host = hostless ? undefined : obs.host;
+  // obs.at comes from the shell's clock; never move time backwards or past now.
+  // m9: the floor is applied **last**, so a clock that reports a `now` earlier than the
+  // open segment's start can never open the next segment before the previous one closed.
+  const floor = Math.max(s.startedAt, st.current?.since ?? s.startedAt);
+  const at = Math.max(floor, Number.isFinite(obs.at) ? Math.min(ctx.at, Math.max(obs.at, floor)) : ctx.at);
+
+  const open = st.current;
+  if (
+    open !== undefined &&
+    open.tabId === obs.tabId &&
+    open.host === host &&
+    open.class === cls &&
+    open.reason === reason
+  ) {
+    // Same context: extend. No new segment, no effect, and lastSeenAt is refreshed at
+    // most once a minute — which is what makes an SW restart cost no spurious segment.
+    // `reason` is part of the comparison (D-031), so a placeholder title becoming the
+    // real one is a NEW segment and no stored segment keeps a stale reason.
+    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...st, lastSeenAt: ctx.at } : st;
+    return ok(next, []);
+  }
+
+  // At the cap the open row IS the row the repository will keep extending, and nothing
+  // may be appended on top of it: `append` never overwrites an existing [sessionId, seq]
+  // (Day 06 review F7), and re-appending the held seq would be refused and the time lost
+  // altogether. So a new context past the cap is absorbed into the last segment — which
+  // is exactly what invariant 6 ("extend the last segment") already means. Per-host
+  // attribution past 5,000 context changes is given up; the session's total is not.
+  const cap = ctx.segmentCap ?? SEGMENT_CAP;
+  if (open !== undefined && open.segmentSeq >= cap - 1) {
+    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...st, lastSeenAt: ctx.at } : st;
+    return ok(next, []);
+  }
+
+  const effects: Effect[] = [];
+  // Close the open segment. Its row exists already (it was appended when it opened), so
+  // only `end` is new: `append` never overwrites a row, so closing is its own effect.
+  if (open !== undefined) {
+    effects.push({
+      type: "CloseSegment",
+      sessionId: s.id,
+      seq: open.segmentSeq,
+      end: Math.max(open.since, at),
+    });
+  }
+  const seq = st.segSeq;
+  const opened: Segment = {
+    sessionId: s.id,
+    seq,
+    start: at,
+    class: cls,
+    reason,
+    attention: st.attention,
+    ...(host !== undefined && { host }),
+  };
+  effects.push({ type: "AppendSegment", segment: opened });
+
+  const relevant = cls === "RELEVANT" && !obs.flags.ephemeral && host !== undefined;
+  const next: ActiveState = {
+    ...st,
+    lastSeenAt: ctx.at,
+    // At the cap the repository extends the last row instead of inserting, so `segSeq`
+    // stops there (D-032 / review C1): `current.segmentSeq` must keep naming the row the
+    // repository will actually touch, or every later seq-aware close would be refused.
+    segSeq: Math.min(seq + 1, (ctx.segmentCap ?? SEGMENT_CAP) - 1),
+    current: {
+      segmentSeq: seq,
+      tabId: obs.tabId,
+      class: cls,
+      reason,
+      since: at,
+      ...(host !== undefined && { host }),
+    },
+    ...(relevant && { lastRelevant: { tabId: obs.tabId, host, at } }),
+  };
+  return ok(next, effects);
+}
+
 function startNotification(id: string, task: string, plannedMin: number, generic: boolean): Effect {
   return {
     type: "ShowNotification",
@@ -623,6 +728,8 @@ export function reduceSession(state: ActiveState | null, input: SessionInput, co
       return idle(state, input, ctx);
     case "tick":
       return tick(state, ctx);
+    case "observation":
+      return observation(state, input.obs, ctx);
     case "startup":
       return startup(state, input, ctx);
   }

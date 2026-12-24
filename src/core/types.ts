@@ -1,6 +1,6 @@
 /**
  * Shared domain types for the core (ARCHITECTURE §3).
- * Persisted record shapes follow docs/DATA_MODEL.md §2 (v1.3). The validators in
+ * Persisted record shapes follow docs/DATA_MODEL.md §2 (v1.5). The validators in
  * ./storage/validate.ts are the runtime counterpart of these types.
  */
 
@@ -103,7 +103,24 @@ export type ActiveState = {
   awayMs: number;
   /** v1.3: attempt time per notification (no replay after restart). */
   notified: Notified;
-  current?: { segmentSeq: number; tabId: number; obsKey: string; class: RelevanceClass; since: number };
+  /**
+   * v1.4 (D-028): `obsKey` is gone. The dedup key contains the title, so it lives in
+   * the shell's memory only and dies with the SW (OBSERVATION_SPEC §3.4). `host` is
+   * absent when the open segment is EXCLUDED, internal or ephemeral (invariant 2).
+   *
+   * v1.5 (D-031): `reason` is kept too. A `ReasonCode` is an enum, not a value derived
+   * from a title, so D-028 does not forbid it — and without it the reducer could
+   * neither close the open segment with its true reason nor notice a reason-only
+   * change (a placeholder title becoming the real one).
+   */
+  current?: {
+    segmentSeq: number;
+    tabId: number;
+    host?: string;
+    class: RelevanceClass;
+    reason: ReasonCode;
+    since: number;
+  };
   drift: { phase: DriftPhase; since: number; accumulatedMs: number; episodeId?: string };
   lastRelevant?: { tabId: number; host: string; at: number };
   policy: {
@@ -207,7 +224,13 @@ export type ReasonCode =
   | "mixed_use_no_match"
   | "not_allowed_no_match"
   | "ai"
-  | "ephemeral";
+  | "ephemeral"
+  /**
+   * Day 09 only (OBSERVATION_SPEC §9): the preliminary classifier reached no verdict.
+   * **Removed on Day 11**, when ARCHITECTURE §5.3 steps 4–10 land, the same way
+   * `not_implemented` is handled in API_CONTRACTS.
+   */
+  | "unclassified";
 
 // ---- system ----
 

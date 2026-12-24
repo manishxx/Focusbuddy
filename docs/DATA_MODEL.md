@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **v1.3 (Day 07, D-021/D-022): adds `ActiveState.attentionSince`, `awayMs` and `notified`.** Earlier: v1.2 (Day 06, D-020). v1.0 approved Day 03; v1.1 (Day 04) adds `notificationsSeen`, `shortcutMuteMin`, `session.awaySince`, `pending.tabId/host`; v1.2 adds §8 (implementation layer) and the IndexedDB v1 schema. No record shape changed |
+| Status | **v1.5 (Day 09, D-031): `current` carries `reason`, and a new `CloseSegment` effect closes a stored segment (re-appending its `seq` is refused by design, so the `end` was being lost). v1.4 (D-028): `current.obsKey` removed — no title-derived value is persisted; `current` keeps `host` instead. `ReasonCode` gains `unclassified` until Day 11.** Earlier: v1.3 (Day 07, D-021/D-022): adds `ActiveState.attentionSince`, `awayMs` and `notified`. Earlier: v1.2 (Day 06, D-020). v1.0 approved Day 03; v1.1 (Day 04) adds `notificationsSeen`, `shortcutMuteMin`, `session.awaySince`, `pending.tabId/host`; v1.2 adds §8 (implementation layer) and the IndexedDB v1 schema. No record shape changed |
 | Decision | Hybrid storage (ADR-0002): `chrome.storage.local` for small, hot state; **IndexedDB** for append-heavy and history data; `chrome.storage.session` for the UI snapshot and short-lived secrets |
 | Core rule | **Tab titles and URL paths are never persisted** (D-015). Storage holds hosts, classes and timings only |
 
@@ -77,7 +77,9 @@ type ActiveState = {
   attentionSince: number;           // v1.3: when `attention` last changed (auto-pause timing)
   awayMs: number;                   // v1.3: time the browser was closed during this session (counts as session time; summary awayMin)
   notified: { start?: number; continuePrompt?: number; breakOver?: number; breakRepeat?: number }; // v1.3: attemptedAt per notification (no replay after restart)
-  current?: { segmentSeq: number; tabId: number; obsKey: string; class: RelevanceClass; since: number };
+  current?: { segmentSeq: number; tabId: number; host?: string; class: RelevanceClass; reason: ReasonCode; since: number };
+  // v1.4 (D-028): obsKey removed. The dedup key contains the title, so it lives in the
+  // shell's memory only and dies with the SW. See OBSERVATION_SPEC.md §3.4.
   drift: { phase: "ON_TASK" | "DRIFT_PENDING" | "DRIFTED" | "RECOVERING"; since: number; accumulatedMs: number; episodeId?: string };
   lastRelevant?: { tabId: number; host: string; at: number };   // live title read via tabs.get when needed
   policy: {
@@ -142,15 +144,16 @@ type SessionRecord = {
 
 type RelevanceClass = "RELEVANT" | "UNCERTAIN" | "LIKELY_IRRELEVANT" | "EXCLUDED";
 type ReasonCode = "excluded" | "internal" | "placeholder" | "override" | "allowed_host" | "keyword"
-                | "distraction_rule" | "mixed_use_no_match" | "not_allowed_no_match" | "ai" | "ephemeral";
+                | "distraction_rule" | "mixed_use_no_match" | "not_allowed_no_match" | "ai" | "ephemeral"
+                | "unclassified";   // Day 09 only: the classifier arrives on Day 11 (D-029)
 ```
 
 `topHosts` from v0.1 was replaced by `relevantHosts` + `otherMinutes`, so the history tier keeps no record of which distracting sites were visited (security finding 13). When the user adds an exclusion, any matching `relevantHosts` entries are removed from history too.
 
 ## 3. Invariants (each has a test)
 
-1. No record in any store contains a tab title or URL path. The only exception is the user's own `Override.titleSubstring` (AC-09, D-015).
-2. EXCLUDED, internal and ephemeral (incognito) segments have no `host`. Incognito observations never update `lastRelevant`, `current.obsKey`, overrides or the snapshot label (AC-21).
+1. No record in any store contains a tab title or URL path, **or any value derived from one** (no hash, prefix or length — D-028). The only exception is the user's own `Override.titleSubstring` (AC-09, D-015).
+2. EXCLUDED, internal and ephemeral (incognito) segments have no `host`. Incognito observations never update `lastRelevant`, `current.host`, overrides or the snapshot label (AC-21).
 3. When no session is active, `segments` is empty and `session.active` doesn't exist (AC-28).
 4. `InterventionRecord` never contains a host or title.
 5. At most one `session.active` exists.
@@ -186,7 +189,7 @@ Crash safety: reconciliation finds `ENDING` and completes the remaining steps id
 ## 6. Deletion (FR-H4, AC-12)
 
 `data.deleteAll`, steps in order, each attempted even if an earlier one fails:
-1. Set the session to ENDING with reason `deleted_all`. No summary is saved.
+1. Set the session to ENDING with reason `deleted_all`. No summary is saved. The reducer has no "end without a summary" route, so this record is written directly through the active repository inside the engine queue; step 5 removes it.
 2. Clear all alarms, notifications (by id), the badge, the action title and action menu state.
 3. Remove any overlay. Close the offscreen document.
 4. Close the SW's IndexedDB connection and drop the in-memory cache, then `indexedDB.deleteDatabase("fb")`, handling `onblocked` (retry after closing connections).
@@ -220,7 +223,7 @@ The result lists any step that failed. Note for users: notifications already del
 
   It returns `{mode: "normal" | "safe", notices[]}`. Safe mode = a migration or IndexedDB open failed.
 - **Retention:** `retentionDays = 0` deletes every `SessionRecord` and its interventions at prune time.
-- **Segment cap (invariant 6):** `appendSegment` at 5,000 rows extends the last segment's `end` instead of inserting. Appending an existing `seq` is refused (`segment:duplicate_seq`); after a crash, the engine treats that as "already written".
+- **Segment cap (invariant 6):** `appendSegment` at 5,000 rows extends the last segment's `end` instead of inserting. Appending an existing `seq` is refused (`segment:duplicate_seq`); after a crash, the engine treats that as "already written". **A segment is closed with the `CloseSegment` effect** (v1.5), never by re-appending it with an `end`: the append would be refused and the `end` silently lost. The close **names the `seq`** and is refused when the session's last row is a different one, which means effects were lost (`E_FX_SEGMENT_STALE`, D-032). Because the cap path extends the last row, the reducer stops incrementing `segSeq` at `SEGMENT_CAP - 1`, so the two sides agree at the cap.
 - **Diag log:** `{at, code}` entries only, capped at 200 (oldest dropped). Codes match `^[A-Z][A-Z0-9_]{2,40}$`; anything else is replaced by `E_INVALID_DIAG_CODE`.
 
 ### 8.1 Values fixed on Day 06 (resolving ambiguities found during implementation)
@@ -230,7 +233,7 @@ The result lists any step that failed. Note for users: notifications already del
 | Missing defaults | `sound {enabled: true, tone: "chime", volume: 0.5}` (sound only plays at L2+, never in Gentle), `notificationsSeen: null`, `quietHours: null`, `ai.provider: "none"`, `onboardingDone: false` |
 | Upper bounds | `cooldownMin.*` ≤ 120; `extensionsMin` so that `plannedMin + extensionsMin` ≤ 480; `pauses` ≤ 200; `policy.deliveredAt` ≤ 50; `repeatsByEpisode` ≤ 100 keys; `sessionOverrides` ≤ 50; `overrides.global` ≤ 200 |
 | String minimums | `taskLabel` 1–120 (empty is invalid; the form requires it); `objective` 0–300; keyword 1–100; `titleSubstring` 1–60. Lengths in UTF-16 code units |
-| Ids | session / intervention / episode ids `^[A-Za-z0-9_-]{1,64}$`; `obsKey` `^[A-Za-z0-9+/=_:-]{1,128}$` (so a raw title can't be stored as a key; the Day 07 hash must fit) |
+| Ids | session / intervention / episode ids `^[A-Za-z0-9_-]{1,64}$`. The `obsKey` rule was removed on Day 09 (D-028): no title-derived value is persisted at all, so there is no key to constrain |
 | Invariant 2 | Also applies to `class: "EXCLUDED"` |
 | Prefs repair | Per top-level field. Repaired prefs **are written back at startup**, so the `prefs_reset` notice appears once, not on every start |
 | Meta | Missing → schema 1, written. `schemaVersion === 1` with other fields invalid → repaired (`installedAt = now`, diag `E_META_REPAIRED`), normal mode. `schemaVersion` not a number, or newer than the code → safe mode (Day 06 review F10) |

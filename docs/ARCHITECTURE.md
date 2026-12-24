@@ -135,7 +135,7 @@ Rules:
   3. Finish any `ENDING` session (DATA_MODEL §4).
   4. Purge raw-tier rows of any session that is not active. This step doesn't depend on the schema, so it also runs in safe mode.
   5. Prune aggregates older than `retentionDays` (AC-28).
-  6. If an active session exists: close the open segment at `lastSeenAt` and count the gap as *away* (the browser was closed). End the session if it expired while closed (J10). Re-derive the current context with one `tabs.query`, deduplicated against the persisted `current.obsKey`.
+  6. If an active session exists: close the open segment at `lastSeenAt` and count the gap as *away* (the browser was closed). End the session if it expired while closed (J10). Re-derive the current context with one `tabs.query`, deduplicated against the persisted `current` (tab id, host and class — D-028).
   7. Republish the snapshot.
 
 ### Inputs (to the core)
@@ -251,7 +251,9 @@ The tabs adapter produces at most one `Observation` per *context change* of the 
 5. Extension-internal and browser-internal pages (`chrome-extension://<own id>/*`, `chrome://*`, new tab) → `internal` (neutral). Opening our own intervention page never counts as drift.
 6. Placeholder detection: empty title, `about:blank`, a title equal to the URL without its scheme, or a bare site name → `placeholder: true` (SD-5).
 7. **Reduce for storage:** keep `host` only. Titles and paths are never stored (D-015). A `pathHint` (e.g. `youtube.com/watch`, `/search`) is used in memory by the classifier and discarded.
-8. Dedup: `obsKey = hash(tabId, host, normalisedTitle)`, compared with the persisted `current.obsKey`. Same key → drop. A per-tab rate limit (≥ 1 s) guards against title floods (SECURITY T11).
+8. Dedup: the key `tabId | host | flags | title | pathHint` is held **in the shell's memory only** and never persisted (D-028, OBSERVATION_SPEC §3.4). Same key → drop. After an SW restart the reducer's "same context" rule absorbs the first repeat. A per-tab rate limit (≥ 1 s) guards against title floods (SECURITY T11).
+
+The full event set, gating, coalescing, exclusion data, segment rules and the Day 09/11 classifier boundary are specified in [OBSERVATION_SPEC.md](OBSERVATION_SPEC.md) (Day 09, D-028 to D-030).
 
 ### 5.2.1 Task parser (FR-T1 to T4)
 A pure function `parseIntent(text, ctx) → {draft, warnings}`, specified in full in [PARSER_SPEC.md](PARSER_SPEC.md) (Day 08, D-024). It never stores the sentence, never guesses silently (every guess raises a warning the form shows) and never calls AI in V1. The bundled site dictionary also carries the `mixedUse` flag that §5.3 step 8 needs.

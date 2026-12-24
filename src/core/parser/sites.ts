@@ -17,8 +17,14 @@
  *   the Day 11 classifier extends (PARSER_SPEC §5.1, D-025).
  * - A bare domain is accepted only when its last label is a known TLD (§5.1), so
  *   "node.js" and "wibble.zzz" warn instead of becoming invented hosts.
+ * - Host normalisation comes from `src/core/host.ts`, the single definition shared with
+ *   the observation pipeline (Day 09 review, fault 3).
  */
 import { SENSITIVE_HOSTS, SENSITIVE_SITES, isSensitiveHost, type SensitiveSite } from "../exclusions/sensitive";
+// One host normaliser for the whole core (src/core/host.ts): the host the parser puts on
+// the allowlist must equal the host the observation pipeline reports, or allowlist
+// matching silently fails (Day 09 review, fault 3). Re-exported for compatibility.
+import { normaliseHost } from "../host";
 import { isValidHost, LIMITS } from "../storage/validate";
 import { findWords, overlapsAny } from "./text";
 import type { SiteDictionary, SiteEntry, Span } from "./types";
@@ -118,14 +124,6 @@ export function buildLookup(sites: SiteDictionary, sensitive: readonly Sensitive
   // Longest first; ties by name so the order is stable and deterministic.
   names.sort((a, b) => b.name.length - a.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return { names, byHost, sensitiveHosts: sensitive.map((s) => s.host) };
-}
-
-/** Normalises a host-like token: lowercase, no "www.", no trailing dot. */
-export function normaliseHost(raw: string): string {
-  let host = raw.toLowerCase().trim();
-  while (host.endsWith(".")) host = host.slice(0, -1);
-  while (host.startsWith("www.")) host = host.slice(4);
-  return host;
 }
 
 /**
@@ -276,3 +274,5 @@ export function findSites(lower: string, lookup: SiteLookup, consumed: readonly 
   for (const { host } of [...at].sort((a, b) => a.start - b.start)) if (!hosts.includes(host)) hosts.push(host);
   return { hosts, spans, sensitive, sensitiveSpans, unrecognised, mixedUse };
 }
+
+export { normaliseHost };

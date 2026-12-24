@@ -150,10 +150,39 @@ describe("dispatch (§3)", () => {
   it("other contract types → not_implemented; unknown types → unknown_type", async () => {
     const { router } = await setup();
     for (const t of ["mute.set", "prefs.update", "data.deleteAll"]) {
+      // data.deleteAll is not_implemented only when no flow is wired (the test below
+      // wires one); every other unbuilt contract type stays not_implemented.
       expect(await router.handle(msg(t), page())).toEqual({ id: "req-1", ok: false, error: "not_implemented" });
     }
     expect(await router.handle(msg("session.hack"), page())).toEqual({ id: "req-1", ok: false, error: "unknown_type" });
   });
+  it("data.deleteAll runs the wired flow and reports failures and canRevokeHost", async () => {
+    const h = await harness();
+    const engine = engineFor(h, fakePorts());
+    const calls: unknown[] = [];
+    const router = createRouter({
+      runtimeId: ID,
+      getURL,
+      engine: () => Promise.resolve(engine),
+      deleteAll: (options) => {
+        calls.push(options);
+        return Promise.resolve({ failed: ["idb_delete"], canRevokeHost: true });
+      },
+    });
+    expect(await router.handle(msg("data.deleteAll", { resetPreferences: true }), page())).toEqual({
+      id: "req-1",
+      ok: true,
+      data: { failed: ["idb_delete"], canRevokeHost: true },
+    });
+    expect(calls).toEqual([{ resetPreferences: true }]);
+    // The payload is exactly {resetPreferences: boolean}; anything else is rejected.
+    for (const bad of [{}, { resetPreferences: "yes" }, { resetPreferences: true, extra: 1 }, null, 7]) {
+      const reply = await router.handle(msg("data.deleteAll", bad), page());
+      expect(reply.ok ? "ok" : reply.error, JSON.stringify(bad)).toBe("invalid_message");
+    }
+    expect(calls).toHaveLength(1);
+  });
+
   it("parse.intent replies with a draft and warnings, and stores nothing (API_CONTRACTS §3)", async () => {
     const { h, router } = await setup();
     const before = h.local.keys().sort();

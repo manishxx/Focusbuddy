@@ -355,8 +355,18 @@ describe("validateActiveState", () => {
     ["policy", { level: 4, deliveredAt: [], sessionCount: 0, repeatsByEpisode: {} }],
     ["policy", { level: 0, deliveredAt: [], sessionCount: 0, repeatsByEpisode: { "bad key!": 1 } }],
     ["policy", { level: 0, deliveredAt: [-1], sessionCount: 0, repeatsByEpisode: {} }],
-    ["current", { segmentSeq: 0, tabId: 1, obsKey: "Inbox (3) - Mail", class: "RELEVANT", since: 0 }],
-    ["current", { segmentSeq: 0, tabId: 1, obsKey: 5, class: "RELEVANT", since: 0 }],
+    // v1.5 (D-028, D-031): the old shapes — with obsKey, or without `reason` — are
+    // rejected outright, so an old `session.active` is ended as corrupt.
+    ["current", { segmentSeq: 0, tabId: 1, obsKey: "h:abc123", class: "RELEVANT", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", obsKey: "h:abc", class: "RELEVANT", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", class: "RELEVANT", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", class: "RELEVANT", reason: "nonsense", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "A.com/x", class: "RELEVANT", reason: "allowed_host", since: 0 }],
+    // Invariant 2: the open segment follows the same host rule as a stored segment.
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", class: "EXCLUDED", reason: "excluded", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", class: "UNCERTAIN", reason: "ephemeral", since: 0 }],
+    ["current", { segmentSeq: 0, tabId: 1, host: "a.com", class: "UNCERTAIN", reason: "internal", since: 0 }],
+    ["current", { segmentSeq: -1, tabId: 1, class: "RELEVANT", reason: "allowed_host", since: 0 }],
     ["lastRelevant", { tabId: 1, host: "a.com/inbox", at: 0 }],
     ["pending", { interventionId: "i", episodeId: "e", level: 0, createdAt: 0, tabId: 1 }],
     ["pending", { interventionId: "i", episodeId: "e", level: 1, createdAt: 0, tabId: 1, host: "A.com" }],

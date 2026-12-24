@@ -3,6 +3,7 @@
  * strictly; rows read back are validated too, and invalid rows are skipped and
  * counted in diag (never returned, never thrown to the UI).
  */
+import { SEGMENT_CAP } from "../../core/storage/limits";
 import {
   isPlainObject,
   validateInterventionRecord,
@@ -22,8 +23,8 @@ import {
 } from "./idb";
 import type { InvalidSink, WriteResult } from "./kvRepos";
 
-/** Invariant 6: at most this many segments per session. */
-export const SEGMENT_CAP = 5_000;
+/** Invariant 6 (re-exported: the constant itself lives in `src/core`, D-032). */
+export { SEGMENT_CAP };
 export const SESSION_LIST_MAX = 50;
 
 export type IdbRepoDeps = { db: IDBDatabase; keyRange: KeyRangeApi; onInvalid: InvalidSink };
@@ -35,11 +36,31 @@ const sessionSegments = (keyRange: KeyRangeApi, sessionId: string): IDBKeyRange 
 
 export type AppendOutcome = "appended" | "extended" | "dropped" | "duplicate";
 
+/**
+ * The result of a seq-aware close (D-032 / review C1):
+ * - `"closed"`         — the named row was open and now carries `end`.
+ * - `"already_closed"` — the named row is the last one and already has an `end`;
+ *                        a crash replay looks exactly like this, so it is success.
+ * - `"stale"`          — the session's last row is **not** the named `seq` (or there
+ *                        is none). Effects were lost between persist and run, and
+ *                        closing "whatever is last" would credit one host's minutes
+ *                        to another: refuse, and let the caller record
+ *                        `E_FX_SEGMENT_STALE`.
+ * - `"refused"`        — the named row is last and open, but `end` is unusable
+ *                        (not finite, negative, or before the row's `start`), or the
+ *                        row itself fails validation. A real write fault.
+ */
+export type CloseOutcome = "closed" | "already_closed" | "stale" | "refused";
+
 export interface SegmentsRepo {
   /** At the cap, extends the last segment's end instead of inserting (invariant 6). */
   append(segment: unknown): Promise<WriteResult & { outcome?: AppendOutcome }>;
-  /** Sets `end` on the session's last segment if it is still open. True if it closed one. */
-  closeLast(sessionId: string, end: number): Promise<boolean>;
+  /**
+   * Sets `end` on the session's last segment, but **only when that row's `seq` is the
+   * one named** (OBSERVATION_SPEC §3.3). Closing by "whatever is last" let a crash
+   * between persist and effects close the wrong row.
+   */
+  closeSegment(sessionId: string, seq: number, end: number): Promise<CloseOutcome>;
   listForSession(sessionId: string): Promise<Segment[]>;
   deleteForSession(sessionId: string): Promise<void>;
   clearAll(): Promise<void>;
@@ -70,6 +91,9 @@ export function segmentsRepo(deps: IdbRepoDeps, cap: number = SEGMENT_CAP): Segm
         const existsReq = store.getKey([seg.sessionId, seg.seq]);
         existsReq.onsuccess = () => {
           if (existsReq.result !== undefined) {
+            // Review F7: an existing [sessionId, seq] is never overwritten, at the cap
+            // or below it. At the cap the reducer therefore sends no append at all for
+            // the row it is holding (OBSERVATION_SPEC §3.3, D-032).
             result = "duplicate";
             return;
           }
@@ -107,28 +131,38 @@ export function segmentsRepo(deps: IdbRepoDeps, cap: number = SEGMENT_CAP): Segm
       return { ok: true, outcome };
     },
 
-    async closeLast(sessionId, end) {
-      if (!Number.isFinite(end) || end < 0) return false;
+    async closeSegment(sessionId, seq, end) {
+      if (!Number.isInteger(seq) || seq < 0) return "stale";
       let invalid = 0;
-      const closed = await runTx(db, STORE_SEGMENTS, "readwrite", (tx) => {
-        let done = false;
+      const outcome = await runTx(db, STORE_SEGMENTS, "readwrite", (tx) => {
+        let result: CloseOutcome = "stale";
         const cursorReq = tx.objectStore(STORE_SEGMENTS).openCursor(sessionSegments(keyRange, sessionId), "prev");
         cursorReq.onsuccess = () => {
           const cursor = cursorReq.result;
-          if (cursor === null) return;
+          if (cursor === null) return; // no rows at all: the append was lost
           const last = validateSegment(cursor.value);
           if (!last.ok) {
             invalid += 1;
+            result = "refused";
             return;
           }
-          if (last.value.end !== undefined || end < last.value.start) return;
+          // The guard that review C1 asked for: only the named row may be closed.
+          if (last.value.seq !== seq) return; // "stale": effects were lost
+          if (last.value.end !== undefined) {
+            result = "already_closed"; // idempotent: a crash replay lands here
+            return;
+          }
+          if (!Number.isFinite(end) || end < 0 || end < last.value.start) {
+            result = "refused";
+            return;
+          }
           cursor.update({ ...last.value, end });
-          done = true;
+          result = "closed";
         };
-        return () => done;
+        return () => result;
       });
       await onInvalid("E_INVALID_SEGMENT_ROW", invalid);
-      return closed;
+      return outcome;
     },
 
     async listForSession(sessionId) {

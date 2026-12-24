@@ -35,9 +35,35 @@ export interface SnapshotPort {
   publish(snapshot: UiSnapshot): Promise<void>;
 }
 
+/** DATA_MODEL §6 step 2: the context-menu state goes with the badge and the title. */
+export interface ContextMenusPort {
+  removeAll(): Promise<void>;
+}
+
+/** DATA_MODEL §6 step 3. Both are best effort: Day 09 ships no overlay and no audio. */
+export interface TeardownPort {
+  /** Removes any overlay, per tab, only where one was injected. */
+  removeOverlays(): Promise<void>;
+  /** Closes the offscreen document if one is open. */
+  closeOffscreen(): Promise<void>;
+}
+
+/** OBSERVATION_SPEC §6 step 7: `permissions.remove` needs a user gesture, so never here. */
+export interface PermissionsPort {
+  /** True when the optional host permission is held. */
+  hasHostPermission(): Promise<boolean>;
+}
+
 export type EffectPorts = {
   alarms: AlarmsPort;
   notifications: NotificationsPort;
   action: ActionPort;
   snapshot: SnapshotPort;
+};
+
+/** The extra ports only the delete-all flow needs (all optional: absent = skipped). */
+export type DeletePorts = {
+  contextMenus?: ContextMenusPort;
+  teardown?: TeardownPort;
+  permissions?: PermissionsPort;
 };

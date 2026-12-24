@@ -38,3 +38,7 @@ Date,Development day,Agent,Model,Task,Input tokens,Output tokens,Estimated cost,
 2026-11-18,8,Orchestrator,claude-opus-5,Day 8 Sessions A-C spec probes decisions D-024..D-027,unknown,unknown,unknown,unknown,Completed
 2026-11-18,8,Parser implementer (subagent),opus (exact version unknown),Day 8 parser + 4 fix rounds,unknown,unknown,unknown,unknown,"Completed; 297254 / 387560 / 469142 / 501459 tokens reported (cumulative or not: unknown)"
 2026-11-18,8,Parser reviewer (subagent),opus (exact version unknown),Day 8 review + re-check,unknown,unknown,unknown,unknown,"APPROVE WITH CHANGES then APPROVE; re-check interrupted by a usage limit and resumed; 201029 and 270651 tokens reported"
+2026-11-22,9,Orchestrator,claude-opus-5,Day 9 Session A observation spec + decisions D-028..D-030,unknown,unknown,unknown,unknown,Completed
+2026-12-24,9,Orchestrator,claude-opus-5,Day 9 Sessions B-C probes rulings D-031..D-033 verification logs commit,unknown,unknown,unknown,unknown,Completed
+2026-12-24,9,Observation implementer (subagent),opus (exact version unknown),Day 9 pipeline + 3 fix rounds,unknown,unknown,unknown,unknown,"Completed; 374104 / 277880 / 292498 tokens reported across runs (cumulative or not: unknown); one run ended on the Opus 5-hour limit and was resumed"
+2026-12-24,9,Observation reviewer (subagent),opus (exact version unknown),Day 9 independent review,unknown,unknown,unknown,unknown,"APPROVE WITH CHANGES (1 Critical, 5 Major, 7 Minor); 199581 tokens reported"

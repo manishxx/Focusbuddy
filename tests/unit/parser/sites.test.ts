@@ -1,5 +1,6 @@
 // Site dictionary and site extraction (PARSER_SPEC §5, FR-T3).
 import { describe, expect, it } from "vitest";
+import { normaliseHost as sharedNormaliseHost } from "../../../src/core/host";
 import {
   COMMON_TLDS,
   SENSITIVE_HOSTS,
@@ -250,6 +251,15 @@ describe("matching (§5)", () => {
   it("normaliseHost strips www and a trailing dot", () => {
     expect(normaliseHost(" WWW.Example.COM. ")).toBe("example.com");
     expect(normaliseHost("www.www.example.com")).toBe("example.com");
+  });
+
+  it("normaliseHost is the shared core definition, not a parser-local copy (fault 3)", () => {
+    // The parser re-exports src/core/host.ts. Two copies drifted apart on Day 09:
+    // a host the parser allowlisted could not match the host the pipeline observed.
+    expect(normaliseHost).toBe(sharedNormaliseHost);
+    // The shared rule stops while two labels remain, so a short host is not mangled.
+    expect(normaliseHost("www.com")).toBe("www.com");
+    expect(normaliseHost("www.")).toBe("www");
   });
 });
 

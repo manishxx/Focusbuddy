@@ -2,10 +2,10 @@
 import { createFakeClock, type FakeClock } from "../../../src/core/clock";
 import type { UiSnapshot } from "../../../src/core/session/snapshot";
 import type { SessionInput } from "../../../src/core/session/types";
-import { createEngine, type EngineOptions, type EngineRepos } from "../../../src/shell/engine/engine";
+import { createEngine, type EngineOptions, type EngineReply, type EngineRepos } from "../../../src/shell/engine/engine";
 import type { AlarmSpec, EffectPorts } from "../../../src/shell/engine/ports";
 import { memoryKv, type MemoryKv } from "../../../src/shell/storage/memoryKv";
-import { openStorage } from "../../../src/shell/storage/openStorage";
+import { openStorage, type OpenStorageResult } from "../../../src/shell/storage/openStorage";
 import { freshFactory, keyRange } from "../storage/fixtures";
 
 export const T0 = 1_800_000_000_000;
@@ -81,6 +81,10 @@ export type Harness = {
   clock: FakeClock;
   repos: EngineRepos;
   close: () => void;
+  /** The whole openStorage result, for tests that need the full repository set. */
+  session: OpenStorageResult;
+  /** The cap storage was opened with, when a test shrank it. */
+  segmentCap?: number;
 };
 
 /** Opens real repositories over memoryKv + fake-indexeddb (as the SW does). */
@@ -88,6 +92,8 @@ export async function harness(
   local: MemoryKv = memoryKv(),
   factory: IDBFactory = freshFactory(),
   start = T0,
+  /** Invariant 6: a small cap makes the "extend the last row" path testable. */
+  segmentCap?: number,
 ): Promise<Harness> {
   const clock = createFakeClock(start);
   const opened = await openStorage({
@@ -96,13 +102,30 @@ export async function harness(
     idbFactory: factory,
     now: () => clock.now(),
     idbKeyRange: keyRange,
+    ...(segmentCap !== undefined && { segmentCap }),
   });
-  return { local, factory, clock, repos: opened.repos, close: opened.close };
+  return {
+    local,
+    factory,
+    clock,
+    repos: opened.repos,
+    close: opened.close,
+    session: opened,
+    ...(segmentCap !== undefined && { segmentCap }),
+  };
 }
 
 export function engineFor(h: Harness, ports: FakePorts, over: Partial<EngineOptions> = {}) {
   let n = 0;
-  return createEngine({ repos: h.repos, ports, clock: h.clock, newId: () => `sess${++n}`, ...over });
+  return createEngine({
+    repos: h.repos,
+    ports,
+    clock: h.clock,
+    newId: () => `sess${++n}`,
+    // The reducer must hold `segSeq` at the cap the repository actually uses (D-032).
+    ...(h.segmentCap !== undefined && { segmentCap: h.segmentCap }),
+    ...over,
+  });
 }
 
 export const startDraft = {
@@ -114,6 +137,13 @@ export const startDraft = {
     plannedMin: 60,
   },
 };
+
+/** The sessionId from a session.start reply (typed, so no base-to-string lint error). */
+export function sessionIdOf(reply: EngineReply): string {
+  if (!reply.ok) return "";
+  const id: unknown = reply.data?.sessionId;
+  return typeof id === "string" ? id : "";
+}
 
 export const command = (type: string, payload: unknown = {}): SessionInput =>
   ({ kind: "command", command: { type, payload } }) as SessionInput;

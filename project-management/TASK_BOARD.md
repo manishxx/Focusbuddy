@@ -16,23 +16,25 @@
 - [x] D06 Storage layer (validators, repositories, openStorage, deleteAll), review + re-check
 - [x] D07 Session state machine, engine, reconciliation, router; AC-02 e2e; review + re-check
 - [x] D08 Task parser, site dictionary, parse.intent, 118 fixtures; review + re-check (AC-01)
+- [x] D09 Observation pipeline, exclusion data, segments, deleteAll 1–3/7, injection adapter; review + 2 fix rounds (AC-17/18/20, AC-21 partly)
 
-## Waiting on owner (none block Day 09)
+## Waiting on owner (none block Day 10)
 - [ ] Remaining manual checks: M2, M4, M5, M8, M11, M13, M16–M19, and M7 with system volume muted. Needs macOS notifications for Chrome turned on
 - [ ] Android device available? (PRD OQ-5). Needed before Day 22
 - [ ] Approve downloading Chrome for Testing 120 (M22; the Day 05 check was skipped without it)
-- [ ] M20 (V7 focus) and M21 (toolbar colours) in `tests/manual/OWNER_CHECKS.md`
+- [ ] M20 (V7 focus), M21 (toolbar colours) and **M23 (AC-21 in a private window)** in `tests/manual/OWNER_CHECKS.md`
 
-## Next (Day 09 — activity monitoring)
-- [ ] D09-A1 Observation pipeline design detail: event sources, dedup, rate limit, incognito, placeholder titles (FR-M1, M2, M5, M7, M9)
-- [ ] D09-B1 Tabs/windows adapter + pipeline wired to the engine; segments written; `obsKey` hashing; the injection adapter that awaits `readyHardened` (R7)
-- [ ] D09-C1 AC-17/18/20/21 tests incl. real-Chrome multi-window checks; `data.deleteAll` steps 1-3 and 7; independent review
+## Next (Day 10 — idle and attention)
+- [ ] D10-A1 Attention design detail: `chrome.idle` integration, the attention input the resolver's `focusChanged(false)` has nowhere to send, the 2 s debounce (ARCH §13 V7), what pauses the drift accumulator (FR-M3, AC-19)
+- [ ] D10-B1 Idle/focus adapter + reducer attention handling; `BROWSER_UNFOCUSED` reachable; segment `attention` follows it
+- [ ] D10-C1 Deterministic idle e2e (15 s threshold) covering the Day 07 restart test's idle case; AC-19; independent review
 
 ## Carry-over
-- Day 10: deterministic idle e2e (15 s threshold) covering the restart test's idle case; real lock check stays manual.
-- Day 09: `data.deleteAll` steps 1–3 and 7 with the engine; obsKey format `^[A-Za-z0-9+/=_:-]{1,128}$`.
+- Day 10: real lock check stays manual (no scripted way to lock the screen).
+- Day 11: the classifier replaces `classifyPreliminary`; remove the `unclassified` reason code; consume `mixedUseFor()`.
+- Day 12: the summary and timeline must not read as "you did nothing" when a user's own subject is a sensitive one (OBSERVATION_SPEC §9).
+- Day 14: wire `src/shell/adapters/inject.ts` into the SW with the overlay bundle; AC-10 network-silence test.
 - Before release: remove `not_implemented`; real safe-mode boot and browser-restart (J10) checks in Chrome.
-- Day 09: one injection adapter that awaits `readyHardened` (R7); AC-10 test that injects the overlay and watches the tab's network (Day 05 F4).
 - Day 13: move the hard-coded UI strings listed in `src/ui/shared/product.ts` into the bank.
 - When a fixed typescript-eslint is ≥ 14 days old: upgrade (npm audit, dev-only).
 - Owner: M20 (V7), M21 (UX-6), M22 (Chrome 120 approval) in `tests/manual/OWNER_CHECKS.md`.

@@ -222,7 +222,7 @@ describe("metaRepo", () => {
 });
 
 describe("segmentsRepo", () => {
-  it("append, list, count, closeLast, deleteForSession, clearAll", async () => {
+  it("append, list, count, closeSegment, deleteForSession, clearAll", async () => {
     const { db, deps } = await setup();
     const repo = segmentsRepo(deps);
     const open: Record<string, unknown> = { ...segment({ seq: 1, start: 2_000 }) };
@@ -231,11 +231,15 @@ describe("segmentsRepo", () => {
     expect(await repo.append(open)).toEqual({ ok: true, outcome: "appended" });
     expect(await repo.append(segment({ sessionId: "s2" }))).toMatchObject({ ok: true });
     expect(await repo.count("s1")).toBe(2);
-    expect(await repo.closeLast("s1", 1_500)).toBe(false); // end before start
-    expect(await repo.closeLast("s1", 3_000)).toBe(true);
-    expect(await repo.closeLast("s1", 4_000)).toBe(false); // already closed
-    expect(await repo.closeLast("none", 4_000)).toBe(false);
-    expect(await repo.closeLast("s1", Number.NaN)).toBe(false);
+    // D-032 / review C1: the close names its seq, and only the session's last row,
+    // when it is that seq, may be closed. Everything else is refused.
+    expect(await repo.closeSegment("s1", 1, 1_500)).toBe("refused"); // end before start
+    expect(await repo.closeSegment("s1", 1, Number.NaN)).toBe("refused");
+    expect(await repo.closeSegment("s1", 0, 3_000)).toBe("stale"); // not the last row
+    expect(await repo.closeSegment("s1", -1, 3_000)).toBe("stale");
+    expect(await repo.closeSegment("s1", 1, 3_000)).toBe("closed");
+    expect(await repo.closeSegment("s1", 1, 4_000)).toBe("already_closed"); // idempotent
+    expect(await repo.closeSegment("none", 0, 4_000)).toBe("stale");
     expect((await repo.listForSession("s1")).map((s) => [s.seq, s.end])).toEqual([
       [0, 2_000],
       [1, 3_000],
@@ -276,8 +280,8 @@ describe("segmentsRepo", () => {
       expect(listed).toEqual([segment({ seq: 0 })]);
       expect(JSON.stringify(listed)).not.toContain("secret");
       expect(await diag.list()).toEqual([{ at: 42, code: "E_INVALID_SEGMENT_ROW" }]);
-      // closeLast also refuses to touch (or return) the invalid row.
-      expect(await repo.closeLast("s1", 9_000)).toBe(false);
+      // closeSegment also refuses to touch (or return) the invalid row.
+      expect(await repo.closeSegment("s1", 1, 9_000)).toBe("refused");
       expect((await diag.list()).length).toBe(2);
       db.close();
     },
@@ -296,15 +300,36 @@ describe("segmentsRepo", () => {
     expect(await repo.count("s1")).toBe(3);
     const rows = await repo.listForSession("s1");
     expect(rows.at(-1)).toEqual(segment({ seq: 2, start: 20, end: 40 }));
-    // An open new segment re-opens the last one (it continues until closeLast).
+    // An open new segment re-opens the last one (it continues until it is closed).
     const open: Record<string, unknown> = { ...segment({ seq: 4, start: 41 }) };
     delete open.end;
     expect(await repo.append(open)).toMatchObject({ outcome: "extended" });
     expect((await repo.listForSession("s1")).at(-1)?.end).toBeUndefined();
-    expect(await repo.closeLast("s1", 50)).toBe(true);
+    expect(await repo.closeSegment("s1", 2, 50)).toBe("closed");
     expect((await repo.listForSession("s1")).at(-1)?.end).toBe(50);
     // Other sessions have their own cap.
     expect(await repo.append(segment({ sessionId: "s2" }))).toMatchObject({ outcome: "appended" });
+    db.close();
+  });
+
+  it("cap: the row the reducer holds stays open and a close at that seq works (D-032)", async () => {
+    const { db, deps } = await setup();
+    const repo = segmentsRepo(deps, 3);
+    for (let seq = 0; seq < 2; seq++) {
+      await repo.append(segment({ seq, start: seq * 10, end: seq * 10 + 5 }));
+    }
+    const open: Record<string, unknown> = { ...segment({ seq: 2, start: 20 }) };
+    delete open.end;
+    expect(await repo.append(open)).toEqual({ ok: true, outcome: "appended" });
+    // At the cap the reducer holds segSeq at cap - 1 (= 2) and sends NO further append
+    // for that row (review F7 keeps refusing a duplicate seq) — it absorbs the new
+    // context instead, so the held row simply stays open and accrues.
+    expect(await repo.append({ ...open, start: 30 })).toEqual({ ok: false, errors: ["segment:duplicate_seq"] });
+    expect((await repo.listForSession("s1")).at(-1)).toMatchObject({ seq: 2, start: 20 });
+    expect((await repo.listForSession("s1")).at(-1)?.end).toBeUndefined();
+    // ... and the seq-aware close still finds the row `current.segmentSeq` names.
+    expect(await repo.closeSegment("s1", 2, 60)).toBe("closed");
+    expect((await repo.listForSession("s1")).at(-1)).toMatchObject({ seq: 2, start: 20, end: 60 });
     db.close();
   });
 

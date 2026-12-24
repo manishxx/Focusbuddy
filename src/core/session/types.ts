@@ -3,7 +3,8 @@
  * Effects are plain data: the shell's effect runner turns them into chrome calls.
  */
 import type { MessageKey } from "../messages";
-import type { ActiveState, EndReason, Mode, Segment } from "../types";
+import type { Classification, Observation } from "../observation/types";
+import type { ActiveSession, ActiveState, EndReason, Mode, Segment } from "../types";
 
 /** Error codes from API_CONTRACTS §1 (plus the two the Day 07 brief names, see the report). */
 export type ErrorCode =
@@ -64,6 +65,8 @@ export type SessionInput =
   | { kind: "alarm"; name: string }
   | { kind: "idle"; state: IdleStateName; at: number }
   | { kind: "tick" }
+  /** One context change of the focused window's active tab (OBSERVATION_SPEC §3.3). */
+  | { kind: "observation"; obs: Observation }
   /** Reconciliation (§4, §5.1.1). */
   | StartupInput;
 
@@ -87,6 +90,18 @@ export type ReduceContext = {
   defaultMode: Mode;
   /** Random id source; must match ^[A-Za-z0-9_-]{1,64}$ (DATA_MODEL §8.1). */
   newId: () => string;
+  /**
+   * Relevance classifier (ARCHITECTURE §5.3). Day 09 passes `classifyPreliminary`
+   * (OBSERVATION_SPEC §9); Day 11 replaces it. Pure: no clock, no storage.
+   */
+  classify: (obs: Observation, session: ActiveSession) => Classification;
+  /**
+   * The segment cap the repository was opened with (invariant 6). Defaults to
+   * `SEGMENT_CAP`; the reducer stops incrementing `segSeq` at `cap - 1` so that
+   * `current.segmentSeq` keeps naming the row the repository will touch at the cap
+   * (D-032 / review C1). Tests open storage with a small cap and pass the same value.
+   */
+  segmentCap?: number;
 };
 
 /** A message-bank placeholder value. Clock times and durations are formatted by the shell. */
@@ -111,8 +126,13 @@ export type Effect =
   | { type: "SetActionTitle"; key: MessageKey; vars: FxVars }
   | { type: "PublishSnapshot" }
   | { type: "BuildSummaryAndPurgeRaw"; sessionId: string; endReason: EndReason; endedAt: number }
-  /** Not emitted on Day 07 (Day 09 observation); the runner already handles it idempotently. */
   | { type: "AppendSegment"; segment: Segment }
+  /**
+   * Sets `end` on a segment that is already stored (D-031). `append` deliberately never
+   * overwrites an existing `[sessionId, seq]` (Day 06 review F7), so closing a segment
+   * is its own effect rather than a second append of the same seq.
+   */
+  | { type: "CloseSegment"; sessionId: string; seq: number; end: number }
   /** A diagnostic code (error codes only, ARCHITECTURE §10). */
   | { type: "Diag"; code: string };
 

@@ -124,12 +124,12 @@ afterEach(() => {
 
 // ---------------------------------------------------------------- F1
 describe("F1: validators work on a read-once snapshot (no TOCTOU)", () => {
-  it("probe: an obsKey getter that turns into a title on the 4th read is rejected and never stored", async () => {
+  it("probe: a host getter that turns into a title on the 4th read is rejected and never stored", async () => {
     let reads = 0;
     const current = { segmentSeq: 0, tabId: 7, class: "RELEVANT", since: 1_000 };
-    Object.defineProperty(current, "obsKey", {
+    Object.defineProperty(current, "host", {
       enumerable: true,
-      get: () => (++reads >= 4 ? SECRET : "h:abc123"),
+      get: () => (++reads >= 4 ? SECRET : "docs.example.com"),
     });
     const state = { ...activeState(), current };
     expect(errorsOf(validateActiveState(state))).toEqual(["active:not_cloneable"]);
