@@ -4,7 +4,7 @@
  */
 import type { MessageKey } from "../messages";
 import type { Classification, Observation } from "../observation/types";
-import type { ActiveSession, ActiveState, EndReason, IdleStateName, Mode, Segment } from "../types";
+import type { ActiveState, EndReason, IdleStateName, Mode, Segment } from "../types";
 
 /** Error codes from API_CONTRACTS §1 (plus the two the Day 07 brief names, see the report). */
 export type ErrorCode =
@@ -111,10 +111,15 @@ export type ReduceContext = {
   /** Random id source; must match ^[A-Za-z0-9_-]{1,64}$ (DATA_MODEL §8.1). */
   newId: () => string;
   /**
-   * Relevance classifier (ARCHITECTURE §5.3). Day 09 passes `classifyPreliminary`
-   * (OBSERVATION_SPEC §9); Day 11 replaces it. Pure: no clock, no storage.
+   * Relevance classifier (ARCHITECTURE §5.3, CLASSIFIER_SPEC §3). Pure: no clock, no
+   * storage. The shell closes over the `TopicContext` it built for this service-worker
+   * evaluation, so this port keeps its two-argument shape.
+   *
+   * The second argument is the whole `ActiveState`, not `state.session`: step 4 reads
+   * `sessionOverrides`, which lives on `ActiveState`, so the step cannot be reached with
+   * the `ActiveSession` the spec named (reported to the architect).
    */
-  classify: (obs: Observation, session: ActiveSession) => Classification;
+  classify: (obs: Observation, state: ActiveState) => Classification;
   /**
    * The segment cap the repository was opened with (invariant 6). Defaults to
    * `SEGMENT_CAP`; the reducer stops incrementing `segSeq` at `cap - 1` so that

@@ -92,7 +92,9 @@ export const REASON_CODES: readonly [ReasonCode, ...ReasonCode[]] = [
   "not_allowed_no_match",
   "ai",
   "ephemeral",
-  // Day 09 only (OBSERVATION_SPEC §9); removed on Day 11 with §5.3 steps 4–10.
+  // Legacy only: produced by the Day 09/10 builds, by no code path since Day 11. It stays
+  // ACCEPTED here on purpose — a live session's `current.reason` or a stored segment may
+  // hold it, and rejecting it would end that session as corrupt (CLASSIFIER_SPEC §8, D-038).
   "unclassified",
 ];
 /** Invariant 2: segments with these reasons (or class EXCLUDED) never have a host. */

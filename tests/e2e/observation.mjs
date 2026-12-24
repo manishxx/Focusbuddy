@@ -387,11 +387,13 @@ try {
     summary.steps.placeholderThenReal,
   );
   check(
-    "AC-18: the placeholder segment is closed and keeps reason placeholder; the next is unclassified",
+    "AC-18: the placeholder segment is closed and keeps reason placeholder; the next is classified",
+    // Day 11: the real title on a host nobody allowed, with nothing in the vocabulary,
+    // is step 9 (CLASSIFIER_SPEC §3). Day 09/10 wrote `unclassified` here.
     afterReal
       .slice(-2)
       .map((x) => x.reason)
-      .join(",") === "placeholder,unclassified" && typeof afterReal[afterReal.length - 2]?.end === "number",
+      .join(",") === "placeholder,not_allowed_no_match" && typeof afterReal[afterReal.length - 2]?.end === "number",
     summary.steps.placeholderThenReal,
   );
   check(
@@ -498,10 +500,32 @@ try {
         s.host === undefined || (s.class !== "EXCLUDED" && !["excluded", "internal", "ephemeral"].includes(s.reason)),
     ),
   );
+  // Day 11 (CLASSIFIER_SPEC): the real classifier runs in the built bundle. Day 09's
+  // check here was "nothing is RELEVANT or LIKELY_IRRELEVANT", the safe default of a
+  // classifier that only knew steps 1-3; its successor is that every verdict is one the
+  // Day 11 rules can actually reach, and that the legacy reason is produced by nothing.
+  const ALLOWED_E2E_HOST = "a.localhost";
+  const unallowed = finalSegments.filter((s) => s.host !== undefined && s.host !== ALLOWED_E2E_HOST);
   check(
-    "OBSERVATION_SPEC §9: no Day 09 segment is RELEVANT or LIKELY_IRRELEVANT",
-    finalSegments.every((s) => s.class === "UNCERTAIN" || s.class === "EXCLUDED"),
-    [...new Set(finalSegments.map((s) => s.class))],
+    "CLASSIFIER_SPEC §8: no segment carries the legacy reason `unclassified`",
+    finalSegments.every((s) => s.reason !== "unclassified"),
+    [...new Set(finalSegments.map((s) => s.reason))],
+  );
+  check(
+    "step 5: every segment on the allowed, non-mixed-use host is RELEVANT / allowed_host",
+    finalSegments
+      .filter((s) => s.host === ALLOWED_E2E_HOST)
+      .every((s) => s.class === "RELEVANT" && s.reason === "allowed_host"),
+    finalSegments.filter((s) => s.host === ALLOWED_E2E_HOST).map((s) => [s.class, s.reason]),
+  );
+  check(
+    "steps 3 and 9: a host nobody allowed is placeholder, or LIKELY_IRRELEVANT / not_allowed_no_match",
+    unallowed.every(
+      (s) =>
+        (s.class === "UNCERTAIN" && s.reason === "placeholder") ||
+        (s.class === "LIKELY_IRRELEVANT" && s.reason === "not_allowed_no_match"),
+    ),
+    unallowed.map((s) => [s.host, s.class, s.reason]),
   );
   check(
     "segment seqs are 0..n-1 with no gaps",

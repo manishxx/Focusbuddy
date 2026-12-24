@@ -49,5 +49,14 @@ export type DropReason = "no_url" | "unsupported_scheme" | "incognito_off" | "ma
 
 export type ObservationResult = { kind: "drop"; why: DropReason } | { kind: "observation"; obs: Observation };
 
-/** What `ReduceContext.classify` returns (ARCHITECTURE §5.3). */
-export type Classification = { class: RelevanceClass; reason: ReasonCode };
+/**
+ * What `ReduceContext.classify` returns (ARCHITECTURE §5.3, CLASSIFIER_SPEC §4).
+ *
+ * `confidence` is **in memory only**: no stored record carries it (DATA_MODEL §2), and
+ * Day 12's drift evaluator reads `class` alone. It exists for FR-C1, for the fixture
+ * suite, and as the gate a future AI step would use — `low` for step 9 only, the one
+ * verdict reached purely by the absence of evidence. Nothing else consumes it in V1.
+ */
+export type Classification = { class: RelevanceClass; reason: ReasonCode; confidence: Confidence };
+
+export type Confidence = "high" | "low";

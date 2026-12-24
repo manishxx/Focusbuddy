@@ -246,9 +246,14 @@ export type ReasonCode =
   | "ai"
   | "ephemeral"
   /**
-   * Day 09 only (OBSERVATION_SPEC §9): the preliminary classifier reached no verdict.
-   * **Removed on Day 11**, when ARCHITECTURE §5.3 steps 4–10 land, the same way
-   * `not_implemented` is handled in API_CONTRACTS.
+   * **Legacy only (Day 09/10 records).** No code path produces it since Day 11: the
+   * classifier (CLASSIFIER_SPEC §3) always reaches one of the reasons above, and
+   * `tests/unit/classify/classify.test.ts` asserts that over the whole flag space.
+   *
+   * It stays in the union, and in the validators' accepted set, because a live
+   * `ActiveState.current.reason` or a stored `Segment.reason` written by a Day 09/10
+   * build may hold it. Removing it would make those records invalid and destroy a
+   * running session on upgrade — D-036's M4 applied before it bites (§8, D-038).
    */
   | "unclassified";
 

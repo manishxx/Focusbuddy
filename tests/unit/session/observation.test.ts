@@ -17,6 +17,9 @@ const obs = (over: ObsOver = {}): Observation => {
     tabId: 7,
     at: T0 + MIN,
     flags: { excluded: false, internal: false, placeholder: false, ephemeral: false },
+    // In memory only (D-028). `docs.example.com` is allowed and not mixed-use, so the
+    // real classifier answers RELEVANT / allowed_host for it whatever the title is.
+    volatile: { title: "Quarterly report" },
     ...rest,
     ...(host !== undefined && { host }),
   };
@@ -49,8 +52,8 @@ describe("a first observation opens a segment", () => {
       sessionId: st.session.id,
       seq: 0,
       start: T0 + MIN,
-      class: "UNCERTAIN",
-      reason: "unclassified",
+      class: "RELEVANT",
+      reason: "allowed_host",
       attention: "ACTIVE_INPUT",
       host: "docs.example.com",
     });
@@ -58,8 +61,8 @@ describe("a first observation opens a segment", () => {
       segmentSeq: 0,
       tabId: 7,
       host: "docs.example.com",
-      class: "UNCERTAIN",
-      reason: "unclassified",
+      class: "RELEVANT",
+      reason: "allowed_host",
       since: T0 + MIN,
     });
     expect(closes(r.effects)).toEqual([]); // nothing was open before
@@ -109,7 +112,8 @@ describe("a new context closes the open segment and opens the next", () => {
       segmentSeq: 1,
       tabId: 9,
       host: "other.example",
-      reason: "unclassified",
+      // A host nobody allowed, with a title that hits the vocabulary ("report").
+      reason: "keyword",
       since: T0 + 3 * MIN,
     });
     expect(next.segSeq).toBe(2);
@@ -123,22 +127,32 @@ describe("a new context closes the open segment and opens the next", () => {
   });
 
   it("a REASON change on the same tab, host and class is a new context (D-031)", () => {
-    // This is AC-18's second half: a placeholder title then the real title. Both are
-    // UNCERTAIN on Day 09, so only `reason` differs — and the segment must still close,
-    // or it would keep reason `placeholder` for its whole length.
+    // AC-18's second half: a placeholder title then the real title, on an allowed
+    // MIXED-USE host, where both verdicts are UNCERTAIN and only `reason` differs
+    // (`placeholder` then `mixed_use_no_match`). The segment must still close, or it
+    // would keep reason `placeholder` for its whole length.
+    const session = started(T0, { allowedHosts: ["docs.example.com", "youtube.com"] });
+    const onYouTube = { host: "youtube.com", volatile: { title: "YouTube" } };
     const st = valid(
       run(
-        started(),
-        input({ flags: { excluded: false, internal: false, placeholder: true, ephemeral: false } }),
+        session,
+        input({
+          ...onYouTube,
+          flags: { excluded: false, internal: false, placeholder: true, ephemeral: false },
+        }),
         T0 + MIN,
       ),
     );
     expect(st.current).toMatchObject({ class: "UNCERTAIN", reason: "placeholder" });
-    const r = run(st, input({ at: T0 + 2 * MIN }), T0 + 2 * MIN);
+    const r = run(
+      st,
+      input({ host: "youtube.com", volatile: { title: "Some video" }, at: T0 + 2 * MIN }),
+      T0 + 2 * MIN,
+    );
     expect(closes(r.effects).map((e) => e.seq)).toEqual([0]);
     const list = validSegments(r.effects);
-    expect(list.map((x) => [x.seq, x.class, x.reason])).toEqual([[1, "UNCERTAIN", "unclassified"]]);
-    expect(valid(r).current).toMatchObject({ segmentSeq: 1, class: "UNCERTAIN", reason: "unclassified" });
+    expect(list.map((x) => [x.seq, x.class, x.reason])).toEqual([[1, "UNCERTAIN", "mixed_use_no_match"]]);
+    expect(valid(r).current).toMatchObject({ segmentSeq: 1, class: "UNCERTAIN", reason: "mixed_use_no_match" });
   });
 
   it("a class change on the same tab is a new context", () => {
@@ -202,7 +216,7 @@ describe("invariant 2: no host when excluded, internal or ephemeral", () => {
 });
 
 describe("lastRelevant only moves on a RELEVANT, non-ephemeral observation with a host", () => {
-  const relevant = (): Classification => ({ class: "RELEVANT", reason: "allowed_host" });
+  const relevant = (): Classification => ({ class: "RELEVANT", reason: "allowed_host", confidence: "high" });
 
   it("set for RELEVANT", () => {
     const next = valid(run(started(), input(), T0 + MIN, { classify: relevant }));
@@ -223,27 +237,42 @@ describe("lastRelevant only moves on a RELEVANT, non-ephemeral observation with 
     expect(eph.lastRelevant).toBeUndefined();
   });
 
-  it("not set by the Day 09 classifier at all (no RELEVANT is produced)", () => {
-    const next = valid(run(started(), input(), T0 + MIN));
+  it("not set when the classifier reaches no RELEVANT verdict", () => {
+    // A host nobody allowed, a title nothing recognises: step 9 (CLASSIFIER_SPEC §3).
+    const next = valid(
+      run(started(), input({ host: "unknown.example", volatile: { title: "Nothing here" } }), T0 + MIN),
+    );
+    expect(next.current).toMatchObject({ class: "LIKELY_IRRELEVANT", reason: "not_allowed_no_match" });
     expect(next.lastRelevant).toBeUndefined();
   });
 
-  it("no Day 09 segment carries LIKELY_IRRELEVANT", () => {
+  it("records exactly the class and reason the classifier returned, and nothing else", () => {
+    // Day 09 could only ever produce UNCERTAIN/EXCLUDED, and this asserted that safe
+    // default. Day 11 produces all four classes, so the successor assertion is that the
+    // reducer stores the verdict faithfully — and never the legacy `unclassified`.
     let st: ActiveState | null = started();
-    const classes: string[] = [];
+    const got: Array<[string, string]> = [];
     for (const [i, over] of [
       {},
       { host: "other.example" },
+      { host: "unknown.example", volatile: { title: "Nothing recognised" } },
       { host: undefined, flags: { excluded: true, internal: false, placeholder: false, ephemeral: false } },
       { host: undefined, flags: { excluded: false, internal: true, placeholder: false, ephemeral: false } },
       { host: "youtube.com", flags: { excluded: false, internal: false, placeholder: true, ephemeral: false } },
     ].entries()) {
       const r = run(st, input({ ...over, at: T0 + (i + 1) * MIN }), T0 + (i + 1) * MIN);
-      classes.push(...segments(r.effects).map((s) => s.class));
+      got.push(...segments(r.effects).map((s) => [s.class, s.reason] as [string, string]));
       st = r.state;
     }
-    expect(classes).not.toContain("LIKELY_IRRELEVANT");
-    expect(classes).not.toContain("RELEVANT");
+    expect(got).toEqual([
+      ["RELEVANT", "allowed_host"],
+      ["RELEVANT", "keyword"],
+      ["LIKELY_IRRELEVANT", "not_allowed_no_match"],
+      ["EXCLUDED", "excluded"],
+      ["EXCLUDED", "internal"],
+      ["UNCERTAIN", "placeholder"],
+    ]);
+    expect(got.map(([, reason]) => reason)).not.toContain("unclassified");
   });
 });
 

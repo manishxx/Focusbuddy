@@ -45,3 +45,6 @@ Date,Development day,Agent,Model,Task,Input tokens,Output tokens,Estimated cost,
 2026-12-24,10,Orchestrator,claude-opus-5,Day 10 Sessions A-C spec rulings D-034..D-037 own probes V9 re-probe verification logs commit,unknown,unknown,unknown,unknown,Completed
 2026-12-24,10,Attention implementer (subagent),opus (exact version unknown),Day 10 attention model + D-035 and D-036 fix rounds,unknown,unknown,unknown,unknown,"Completed; 214722 tokens reported for the final run (cumulative or not: unknown)"
 2026-12-24,10,Attention reviewer (subagent),opus (exact version unknown),Day 10 independent review,unknown,unknown,unknown,unknown,"APPROVE WITH CHANGES (2 Critical, 5 Major, 4 Minor); 210189 tokens reported"
+2026-12-24,11,Orchestrator,claude-opus-5,Day 11 Sessions A-C spec v1.0-v1.3 rulings D-038..D-043 editorial review verification logs commit,unknown,unknown,unknown,unknown,Completed
+2026-12-24,11,Classifier implementer (subagent),opus (exact version unknown),Day 11 classifier + D-041 and D-042 rounds,unknown,unknown,unknown,unknown,"Completed; 277063 / 355182 / 88173 tokens reported across three runs (cumulative or not: unknown)"
+2026-12-24,11,Classifier reviewer (subagent),opus (exact version unknown),Day 11 independent review,unknown,unknown,unknown,unknown,"APPROVE WITH CHANGES (3 Major, 5 Minor, 2 design risks, 4 test findings); 182277 tokens reported"

@@ -14,7 +14,7 @@ import { buildKeywords } from "./keywords";
 import { buildLabel } from "./label";
 import { findObjective } from "./objective";
 import { deriveSubject } from "./subject";
-import { buildLookup, findSites, SITES } from "./sites";
+import { buildLookup, findSites, SITES, type SiteLookup } from "./sites";
 import { blank, normalise, stripOrphanPunctuation, toLowerAligned } from "./text";
 import {
   WARNING_ORDER,
@@ -23,6 +23,7 @@ import {
   type ParseCtx,
   type ParseResult,
   type ParseWarning,
+  type SiteEntry,
   type Span,
   type WarningCode,
   type WarningField,
@@ -246,10 +247,34 @@ export function parseIntent(text: string, ctx: ParseCtx): ParseResult {
   return { draft, warnings: pickWarnings(found) };
 }
 
-/** The `mixedUse` flag per allowed host, for the UI and the Day 11 classifier (§5). */
+/**
+ * The `mixedUse` flag per allowed host, for the UI and the Day 11 classifier
+ * (CLASSIFIER_SPEC §3).
+ *
+ * The flag is resolved with the **same suffix rule the classifier matches hosts with**:
+ * an exact dictionary entry first, then the longest dictionary host that is a suffix of
+ * the entry (D-041 M3). An exact-only lookup gave `music.youtube.com` the default
+ * `false`, so the classifier's step 5 fired and every title on it became a confident
+ * RELEVANT — principle 1's silent failure, and the opposite of what the spec promised.
+ * `parseIntent` collapses subdomains today, but Day 13's panel lets someone allow the
+ * host they are on, which is exactly the shape that reaches this.
+ */
 export function mixedUseFor(hosts: readonly string[], sites = SITES): Record<string, boolean> {
   const lookup = sites === SITES ? DEFAULT_LOOKUP : buildLookup(sites);
   const out: Record<string, boolean> = {};
-  for (const host of hosts) out[host] = lookup.byHost.get(host)?.mixedUse ?? false;
+  for (const host of hosts) {
+    const exact = lookup.byHost.get(host);
+    out[host] = exact !== undefined ? exact.mixedUse : (suffixEntry(host, lookup)?.mixedUse ?? false);
+  }
   return out;
+}
+
+/** The longest dictionary host that is a proper suffix (by label) of `host`. */
+function suffixEntry(host: string, lookup: SiteLookup): SiteEntry | undefined {
+  let best: SiteEntry | undefined;
+  for (const [candidate, entry] of lookup.byHost) {
+    if (!host.endsWith(`.${candidate}`)) continue;
+    if (best === undefined || candidate.length > best.host.length) best = entry;
+  }
+  return best;
 }

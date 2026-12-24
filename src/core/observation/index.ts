@@ -1,6 +1,5 @@
 /** Activity observation (OBSERVATION_SPEC, ARCHITECTURE §5.2): pure pipeline. */
 export { observe, dedupKey } from "./observe";
-export { classifyPreliminary } from "./classify";
 export { exclusionReason, isExcludedPage } from "./exclude";
 export type { ExclusionReason } from "./exclude";
 export { isPlaceholderTitle, LOADING_TITLES } from "./placeholder";
@@ -21,6 +20,7 @@ export {
 export type { Normalised, NormaliseResult, ParsedUrl } from "./normalise";
 export type {
   Classification,
+  Confidence,
   DropReason,
   Observation,
   ObservationFlags,

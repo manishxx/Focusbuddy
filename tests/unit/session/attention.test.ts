@@ -26,6 +26,10 @@ const obs = (over: Partial<Observation> = {}): SessionInput => ({
     host: "docs.example.com",
     at: T0 + MIN,
     flags: { excluded: false, internal: false, placeholder: false, ephemeral: false },
+    // The title is read in memory by the classifier and never stored (D-028). The
+    // default draft allows `docs.example.com`, which is not mixed-use, so every
+    // observation here is RELEVANT / allowed_host whatever the title says (AC-22).
+    volatile: { title: "Quarterly report" },
     ...over,
   },
 });
@@ -164,8 +168,8 @@ describe("AC-19: an attention change closes and opens a segment", () => {
         seq: 1,
         start: T0 + 2 * MIN,
         host: "docs.example.com",
-        class: "UNCERTAIN",
-        reason: "unclassified",
+        class: "RELEVANT",
+        reason: "allowed_host",
         attention: want,
       });
       expect(validateSegment(opens[0]).ok).toBe(true);
@@ -173,8 +177,8 @@ describe("AC-19: an attention change closes and opens a segment", () => {
         segmentSeq: 1,
         tabId: 7,
         host: "docs.example.com",
-        class: "UNCERTAIN",
-        reason: "unclassified",
+        class: "RELEVANT",
+        reason: "allowed_host",
         since: T0 + 2 * MIN,
       });
       expect(next.segSeq).toBe(2);

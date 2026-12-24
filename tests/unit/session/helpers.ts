@@ -1,6 +1,6 @@
 // Shared helpers for the session reducer tests.
 import { expect } from "vitest";
-import { classifyPreliminary } from "../../../src/core/observation";
+import { buildTopicContext, classifyPage } from "../../../src/core/classify";
 import { reduceSession } from "../../../src/core/session/reducer";
 import type { Effect, ReduceContext, ReduceResult, SessionInput } from "../../../src/core/session/types";
 import { validateActiveState } from "../../../src/core/storage/validate";
@@ -16,7 +16,10 @@ export function ctx(now: number, over: Partial<ReduceContext> = {}): ReduceConte
     privateNotifications: false,
     defaultMode: "gentle",
     newId: () => `s${++n}`,
-    classify: classifyPreliminary,
+    // CLASSIFIER_SPEC §3: the real classifier, with the topic context the shell derives.
+    // The default draft below allows `docs.example.com` (not mixed-use), so an ordinary
+    // observation is RELEVANT / allowed_host and a flagged one takes its flag's step.
+    classify: (obs, state) => classifyPage(obs, state, buildTopicContext(state.session)),
     ...over,
   };
 }

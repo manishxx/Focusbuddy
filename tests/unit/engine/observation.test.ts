@@ -47,7 +47,7 @@ async function sessionRig(segmentCap?: number) {
 }
 
 describe("segments reach storage", () => {
-  it("the first observation stores one open segment, UNCERTAIN / unclassified", async () => {
+  it("the first observation stores one open segment, RELEVANT / allowed_host", async () => {
     const r = await sessionRig();
     r.h.clock.advance(MINUTE);
     expect((await r.engine.enqueue(observation({ at: T0 + MINUTE }))).ok).toBe(true);
@@ -57,8 +57,10 @@ describe("segments reach storage", () => {
       seq: 0,
       start: T0 + MINUTE,
       host: "docs.example.com",
-      class: "UNCERTAIN",
-      reason: "unclassified",
+      // The engine's default classifier (CLASSIFIER_SPEC §3): `docs.example.com` is on
+      // the draft's allowlist and is not mixed-use, so step 5 answers.
+      class: "RELEVANT",
+      reason: "allowed_host",
     });
     expect(rows[0]?.end).toBeUndefined();
   });
@@ -86,17 +88,41 @@ describe("segments reach storage", () => {
     expect(await r.list()).toHaveLength(1);
   });
 
-  it("the classifier is taken from the engine options (Day 11 swaps it)", async () => {
+  it("a classifier failure reaches the diag log, not just a quiet UNCERTAIN (D-041 m5)", async () => {
+    // The engine's DEFAULT classifier is used here on purpose: the point is that the
+    // wiring records the code, so a classifier bug in the field is visible instead of
+    // reading as "the page had not loaded yet".
+    const r = await sessionRig();
+    r.h.clock.advance(MINUTE);
+    const hostile = {
+      tabId: 7,
+      at: T0 + MINUTE,
+      flags: { excluded: false, internal: false, placeholder: false, ephemeral: false },
+      host: "docs.example.com",
+      get volatile(): { title: string } {
+        throw new Error("hostile observation");
+      },
+    };
+    const reply = await r.engine.enqueue({ kind: "observation", obs: hostile } as never);
+    expect(reply.ok).toBe(true);
+    const rows = await r.list();
+    expect(rows[0]).toMatchObject({ class: "UNCERTAIN", reason: "placeholder" });
+    expect((await r.h.repos.diag.list()).map((e) => e.code)).toContain("E_CLASSIFY_FAILED");
+  });
+
+  it("the classifier is taken from the engine options, not hard-wired", async () => {
     const h = await harness();
     const engine = engineFor(h, fakePorts(), {
-      classify: () => ({ class: "RELEVANT", reason: "allowed_host" }),
+      // A verdict the default classifier would NOT give for this draft and host (it
+      // would say allowed_host), so the stored row proves which classifier ran.
+      classify: () => ({ class: "RELEVANT", reason: "keyword", confidence: "high" }),
     });
     const start = await engine.enqueue(command("session.start", startDraft));
     const sessionId = sessionIdOf(start);
     h.clock.advance(MINUTE);
     await engine.enqueue(observation({ at: T0 + MINUTE }));
     const rows = (await h.repos.segments?.listForSession(sessionId)) ?? [];
-    expect(rows[0]).toMatchObject({ class: "RELEVANT", reason: "allowed_host" });
+    expect(rows[0]).toMatchObject({ class: "RELEVANT", reason: "keyword" });
     const active = await h.repos.active.get();
     expect("state" in active && active.state.lastRelevant).toEqual({
       tabId: 7,

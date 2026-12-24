@@ -844,7 +844,9 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
   const auto = autoEnd(st, ctx);
   if (auto !== null) return auto;
   const s = st.session;
-  const { class: cls, reason } = ctx.classify(obs, s);
+  // CLASSIFIER_SPEC §3: the whole state, because step 4 reads `sessionOverrides`. Only
+  // `class` and `reason` are taken: `confidence` is in-memory-only and never stored (§4).
+  const { class: cls, reason } = ctx.classify(obs, st);
   const hostless = cls === "EXCLUDED" || HOSTLESS_REASONS.includes(reason) || obs.host === undefined;
   const host = hostless ? undefined : obs.host;
   // obs.at comes from the shell's clock; never move time backwards or past now.

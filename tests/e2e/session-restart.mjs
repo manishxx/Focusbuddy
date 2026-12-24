@@ -372,6 +372,44 @@ try {
       idbActive.sessions.length === 0,
   );
 
+  // ---- 2b. CLASSIFIER_SPEC §8: a Day 09/10 session survives the Day 11 upgrade ----
+  // A build before Day 11 wrote `reason: "unclassified"` into session.active.current and
+  // into its segments. Day 11 produces that reason from no code path, but the validators
+  // must still ACCEPT it: a strict validator that rejected it would make the live record
+  // invalid, and the engine ends an invalid session.active as corrupt and purges its
+  // segments — which is D-036's M4 happening to a real user mid-session.
+  const legacyWrite = await page.evaluate(async () => {
+    const items = await chrome.storage.local.get("session.active");
+    const state = items["session.active"];
+    if (state === undefined) return { ok: false, why: "no session.active" };
+    state.current = {
+      segmentSeq: 0,
+      tabId: 1,
+      host: "docs.example.com",
+      class: "UNCERTAIN",
+      reason: "unclassified",
+      since: state.session.startedAt,
+    };
+    await chrome.storage.local.set({ "session.active": state });
+    return { ok: true, sessionId: state.session.id };
+  });
+  const restartLegacy = await restartSw();
+  const afterLegacy = await readActive();
+  summary.steps.legacyUnclassified = {
+    write: legacyWrite,
+    wokeOk: restartLegacy.wake?.ok,
+    state: afterLegacy?.session?.state,
+    sessionId: afterLegacy?.session?.id,
+    reason: afterLegacy?.current?.reason,
+  };
+  check(
+    "a Day 09/10 session carrying reason `unclassified` survives the upgrade, still ACTIVE",
+    legacyWrite.ok === true &&
+      afterLegacy?.session?.id === legacyWrite.sessionId &&
+      afterLegacy?.session?.state === "ACTIVE",
+    summary.steps.legacyUnclassified,
+  );
+
   // ---- 3. pause, restart the SW again: still PAUSED, frozen endsAt, fb.stalePause only ----
   const pauseReply = await send("session.pause", {});
   summary.steps.pause = pauseReply;

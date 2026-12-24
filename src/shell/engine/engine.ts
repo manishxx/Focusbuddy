@@ -17,7 +17,6 @@
  *   signals (ATTENTION_SPEC §2.1); `session.start` re-reads them too (D-035);
  *   `idle` events are back-dated by idleThresholdSec (D-023, F7).
  */
-import { classifyPreliminary } from "../../core/observation";
 import type { Classification, Observation } from "../../core/observation";
 import { defaultPreferences } from "../../core/storage/defaults";
 import {
@@ -32,11 +31,12 @@ import {
   type SessionInput,
 } from "../../core/session";
 import type { Clock } from "../../core/clock";
-import type { ActiveSession, ActiveState, Preferences } from "../../core/types";
+import type { ActiveState, Preferences } from "../../core/types";
 import { errorCode } from "../storage/idb";
 import type { DiagRepo, PrefsRepo } from "../storage/kvRepos";
 import { STORAGE_DELETED } from "../storage/kvLock";
 import type { StorageRepos } from "../storage/openStorage";
+import { createClassifier } from "./classifier";
 import { text } from "./format";
 import type { EffectPorts, SignalsPort } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
@@ -67,10 +67,11 @@ export type EngineOptions = {
   /** The reducer; tests inject one to drive effects the Day 07 reducer never emits. */
   reduce?: typeof reduceSession;
   /**
-   * The relevance classifier handed to the reducer (ARCHITECTURE §5.3). Day 09 uses
-   * `classifyPreliminary` (OBSERVATION_SPEC §9); Day 11 replaces it.
+   * The relevance classifier handed to the reducer (ARCHITECTURE §5.3). Defaults to
+   * `createClassifier()`, which memoises the `TopicContext` for this service-worker
+   * evaluation (CLASSIFIER_SPEC §2). Tests inject one to pin a class.
    */
-  classify?: (obs: Observation, session: ActiveSession) => Classification;
+  classify?: (obs: Observation, state: ActiveState) => Classification;
   /** The cap storage was opened with; the reducer holds `segSeq` at `cap - 1` (D-032). */
   segmentCap?: number;
   /**
@@ -114,7 +115,16 @@ async function appendDiag(diag: DiagRepo, codes: readonly string[]): Promise<voi
 export function createEngine(options: EngineOptions): Engine {
   const { repos, ports, clock, newId } = options;
   const reduce = options.reduce ?? reduceSession;
-  const classify = options.classify ?? classifyPreliminary;
+  const classify =
+    options.classify ??
+    // D-041 m5: a classifier that threw must not read as "the page had not loaded yet".
+    // Diag is best effort by design (a code and a time, never user data), so this is
+    // deliberately not awaited: a classification is synchronous inside the reducer.
+    createClassifier({
+      onError: (code) => {
+        void appendDiag(repos.diag, [code]);
+      },
+    });
   const notices: Notice[] = (options.notices ?? []).map((n) => ({ code: n.code, at: n.at }));
   let lastSummaryId: string | undefined;
   let lastPublished: string | null = null;
