@@ -20,6 +20,7 @@ import type {
   DiagEntry,
   DriftPhase,
   EndReason,
+  IdleStateName,
   InterventionRecord,
   InterventionResponse,
   Meta,
@@ -38,6 +39,7 @@ import type {
   SessionSummary,
   SoundTone,
 } from "../types";
+import { deriveAttention, isAbsent } from "../session/attention";
 import { defaultPreferences } from "./defaults";
 import { nullObject, trySnapshot } from "./snapshot";
 
@@ -49,6 +51,8 @@ export const MODES: readonly [Mode, ...Mode[]] = ["gentle", "adaptive", "strict"
 export const SOUND_TONES: readonly [SoundTone, ...SoundTone[]] = ["chime", "soft", "bell"];
 export const SESSION_STATES: readonly [SessionState, ...SessionState[]] = ["ACTIVE", "PAUSED", "ON_BREAK", "ENDING"];
 export const ATTENTIONS: readonly [Attention, ...Attention[]] = ["ACTIVE_INPUT", "IDLE", "LOCKED", "BROWSER_UNFOCUSED"];
+/** DATA_MODEL v1.6: the raw `chrome.idle` signal stored in `ActiveState`. */
+export const IDLE_STATES: readonly [IdleStateName, ...IdleStateName[]] = ["active", "idle", "locked"];
 export const SEGMENT_ATTENTIONS: readonly [SegmentAttention, ...SegmentAttention[]] = [
   "ACTIVE_INPUT",
   "IDLE",
@@ -577,6 +581,8 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
       "lastSeenAt",
       "attention",
       "attentionSince",
+      "idleState",
+      "browserFocused",
       "awayMs",
       "notified",
       "drift",
@@ -584,7 +590,7 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
       "sessionOverrides",
       "segSeq",
     ],
-    ["current", "lastRelevant", "pending"],
+    ["current", "lastRelevant", "pending", "absentSince"],
   );
   // DATA_MODEL v1.3: one optional attempt time per notification.
   const n = c.obj(o.notified, `${p}.notified`, [], NOTIFIED_KEYS);
@@ -596,6 +602,7 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
   // v1.5 (D-028, D-031): {segmentSeq, tabId, host?, class, reason, since}. `obsKey` is
   // gone, and strictness means an old-shaped record (with obsKey, or without `reason`)
   // fails and is ended as corrupt.
+  const absentSince = opt(o, "absentSince", (x) => c.time(x, `${p}.absentSince`));
   const current = opt(o, "current", (x) => {
     const q = c.obj(x, `${p}.current`, ["segmentSeq", "tabId", "class", "reason", "since"], ["host"]);
     const host = opt(q, "host", (y) => c.host(y, `${p}.current.host`));
@@ -653,6 +660,8 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
     lastSeenAt: c.time(o.lastSeenAt, `${p}.lastSeenAt`),
     attention: c.oneOf(o.attention, `${p}.attention`, ATTENTIONS),
     attentionSince: c.time(o.attentionSince, `${p}.attentionSince`),
+    idleState: c.oneOf(o.idleState, `${p}.idleState`, IDLE_STATES),
+    browserFocused: c.bool(o.browserFocused, `${p}.browserFocused`),
     awayMs: c.num(o.awayMs, `${p}.awayMs`, { min: 0 }),
     notified,
     drift: {
@@ -673,12 +682,26 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
       readOverride(c, x, ip),
     ),
     segSeq: c.int(o.segSeq, `${p}.segSeq`, 0),
+    ...(absentSince !== undefined && { absentSince }),
     ...(current !== undefined && { current }),
     ...(lastRelevant !== undefined && { lastRelevant }),
     ...(pending !== undefined && { pending }),
   };
   if (value.lastSeenAt < value.session.startedAt) c.fail(`${p}.lastSeenAt`, "before_session_start");
   if (value.attentionSince < value.session.startedAt) c.fail(`${p}.attentionSince`, "before_session_start");
+  // v1.6 (D-034): `attention` is derived. A stored value that disagrees with the two
+  // raw signals means something other than src/core/session/attention.ts computed it,
+  // so the record is corrupt — which is what keeps "one derivation, nowhere else" true.
+  if (value.attention !== deriveAttention(value)) c.fail(`${p}.attention`, "not_derived");
+  // v1.7 (D-036 M2): the absence clock exists exactly while the person is away, and
+  // cannot predate the session. A record with one and not the other would make the
+  // auto-pause either unreachable or timed from nothing.
+  if (isAbsent(value.attention) !== (value.absentSince !== undefined)) {
+    c.fail(`${p}.absentSince`, value.absentSince === undefined ? "missing_while_absent" : "present_while_present");
+  }
+  if (value.absentSince !== undefined && value.absentSince < value.session.startedAt) {
+    c.fail(`${p}.absentSince`, "before_session_start");
+  }
   return c.result(value);
 }
 

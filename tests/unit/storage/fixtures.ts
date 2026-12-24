@@ -86,6 +86,8 @@ export function activeState(over: Partial<ActiveState> = {}): ActiveState {
     lastSeenAt: 4_000,
     attention: "ACTIVE_INPUT",
     attentionSince: 1_000,
+    idleState: "active",
+    browserFocused: true,
     awayMs: 0,
     notified: { start: 1_000 },
     current: {

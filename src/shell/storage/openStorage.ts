@@ -9,7 +9,14 @@
  *      prefs are written back first (normal mode only, §8.1).
  * Safe mode = a migration or the IndexedDB open failed.
  */
-import { CURRENT_SCHEMA_VERSION, MIGRATIONS, runMigrations, type Migration } from "../../core/storage/migrations";
+import {
+  backfillActiveState,
+  CURRENT_SCHEMA_VERSION,
+  KEY_ACTIVE,
+  MIGRATIONS,
+  runMigrations,
+  type Migration,
+} from "../../core/storage/migrations";
 import { cutoff } from "../../core/storage/retention";
 import { trySnapshot } from "../../core/storage/snapshot";
 import { isPlainObject, validateMeta } from "../../core/storage/validate";
@@ -104,21 +111,32 @@ async function migrateLocal(
     const value = await local.get(key);
     if (value !== undefined) data[key] = value;
   }
+  // DATA_MODEL v1.7 (D-036 M4): back-fill the raw attention signals into a record
+  // written by a build that predates them. It runs before the version steps and at
+  // every version, because the fields were added under an unchanged schemaVersion;
+  // it is idempotent, so a record that already has them is left alone.
+  const backfilled = backfillActiveState(data);
+  const backfillNotes: string[] = [];
+  if (backfilled !== data) {
+    await local.set(KEY_ACTIVE, backfilled[KEY_ACTIVE]);
+    data[KEY_ACTIVE] = backfilled[KEY_ACTIVE];
+    backfillNotes.push("E_ACTIVE_BACKFILLED_V17");
+  }
   const rawMeta = data[KEY_META];
   const version = storedVersion(rawMeta);
-  if (version === "invalid") return { failed: ["E_META_INVALID"], notes: [] };
+  if (version === "invalid") return { failed: ["E_META_INVALID"], notes: backfillNotes };
   if (version === "missing") {
     // No meta (first run) or no schemaVersion: schema 1 is the only schema ever written.
     await local.set(KEY_META, { schemaVersion: CURRENT_SCHEMA_VERSION, installedAt: now() });
-    return { failed: [], notes: rawMeta === undefined ? [] : ["E_META_REPAIRED"] };
+    return { failed: [], notes: rawMeta === undefined ? backfillNotes : [...backfillNotes, "E_META_REPAIRED"] };
   }
   const result = runMigrations(data, version, migrations);
-  if (!result.ok) return { failed: result.errors, notes: [] };
+  if (!result.ok) return { failed: result.errors, notes: backfillNotes };
   if (result.applied === 0) {
     // Current schema: repair any other invalid field (installedAt = now).
-    if (validateMeta(rawMeta).ok) return { failed: [], notes: [] };
+    if (validateMeta(rawMeta).ok) return { failed: [], notes: backfillNotes };
     await local.set(KEY_META, { schemaVersion: result.version, installedAt: now() });
-    return { failed: [], notes: ["E_META_REPAIRED"] };
+    return { failed: [], notes: [...backfillNotes, "E_META_REPAIRED"] };
   }
   const oldInstalled = isPlainObject(rawMeta) ? rawMeta.installedAt : undefined;
   const installedAt =
@@ -131,7 +149,7 @@ async function migrateLocal(
     else await local.set(key, value);
   }
   await local.set(KEY_META, { schemaVersion: result.version, installedAt });
-  return { failed: [], notes: [] };
+  return { failed: [], notes: backfillNotes };
 }
 
 /**

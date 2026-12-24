@@ -1,5 +1,7 @@
 // Start-up order, raw purge, safe mode and retention (DATA_MODEL §3, §5, §8), and
 // "Delete all data" steps 4–6 (§6).
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { defaultPreferences } from "../../../src/core/storage/defaults";
 import { DAY_MS } from "../../../src/core/storage/retention";
@@ -90,6 +92,31 @@ describe("openStorage: normal start", () => {
     expect(r.repos.sessions).not.toBeNull();
     expect(r.repos.interventions).not.toBeNull();
     expect(await r.repos.prefs.get()).toEqual({ prefs: defaultPreferences(), resetFields: [] });
+    r.close();
+  });
+
+  it("D-036 M4: a Day 09 session survives the update, and its segments with it", async () => {
+    // The real failure: two required fields were added under an unchanged
+    // schemaVersion, so start-up read the record as corrupt, purged it and cleared the
+    // whole `segments` store, which is what step 3 does when there is no valid session.
+    const path = fileURLToPath(new URL("./fixtures/day09-active.json", import.meta.url));
+    const day09 = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const local = memoryKv({ [KEY_META]: { schemaVersion: 1, installedAt: 5 }, [KEY_ACTIVE]: day09 });
+    const idbFactory = freshFactory();
+    await seedIdb(idbFactory, { segments: [segment({ sessionId: "s1", seq: 0 })] });
+    const r = await openStorage(options({ local, idbFactory }));
+    expect(r.mode).toBe("normal");
+    const stored = await r.repos.active.get();
+    expect("state" in stored).toBe(true);
+    if ("state" in stored) {
+      expect(stored.state.idleState).toBe("active");
+      expect(stored.state.browserFocused).toBe(true);
+      expect(stored.state.attention).toBe("ACTIVE_INPUT");
+      expect(stored.state.session.id).toBe("s1");
+      expect(stored.state.current?.host).toBe("docs.example.com");
+    }
+    expect(await countRaw(idbFactory, "segments")).toBe(1);
+    expect(await diagCodes(local)).toContain("E_ACTIVE_BACKFILLED_V17");
     r.close();
   });
 

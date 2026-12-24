@@ -4,6 +4,7 @@
  * Every method may reject; the runner turns a rejection into a diag code.
  */
 import type { UiSnapshot } from "../../core/session";
+import type { IdleStateName } from "../../core/types";
 
 export type AlarmSpec = { when: number } | { periodMin: number };
 
@@ -46,6 +47,16 @@ export interface TeardownPort {
   removeOverlays(): Promise<void>;
   /** Closes the offscreen document if one is open. */
   closeOffscreen(): Promise<void>;
+}
+
+/**
+ * The two raw attention signals, re-read at startup reconciliation
+ * (ATTENTION_SPEC §2.1): `chrome.idle.queryState(idleThresholdSec)` and
+ * `chrome.windows.getLastFocused().focused`. Either field may be absent when the
+ * call failed; the reducer then keeps what is stored.
+ */
+export interface SignalsPort {
+  read(idleThresholdSec: number): Promise<{ idleState?: IdleStateName; browserFocused?: boolean }>;
 }
 
 /** OBSERVATION_SPEC §6 step 7: `permissions.remove` needs a user gesture, so never here. */

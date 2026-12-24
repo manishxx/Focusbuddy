@@ -75,6 +75,11 @@ type ActiveState = {
   lastSeenAt: number;               // updated on every write; used to close segments after a browser close
   attention: "ACTIVE_INPUT" | "IDLE" | "LOCKED" | "BROWSER_UNFOCUSED";
   attentionSince: number;           // v1.3: when `attention` last changed (auto-pause timing)
+  idleState: "active" | "idle" | "locked";  // v1.6: last value from chrome.idle
+  browserFocused: boolean;          // v1.6: last debounced windows.onFocusChanged value
+  absentSince?: number;             // v1.7: start of the current continuous IDLE-or-LOCKED run
+  // v1.6 (D-034): `attention` above is DERIVED from these two by severity
+  // (locked > idle > unfocused > active). See ATTENTION_SPEC.md §2.
   awayMs: number;                   // v1.3: time the browser was closed during this session (counts as session time; summary awayMin)
   notified: { start?: number; continuePrompt?: number; breakOver?: number; breakRepeat?: number }; // v1.3: attemptedAt per notification (no replay after restart)
   current?: { segmentSeq: number; tabId: number; host?: string; class: RelevanceClass; reason: ReasonCode; since: number };

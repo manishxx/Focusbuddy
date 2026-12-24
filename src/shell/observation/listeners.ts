@@ -8,7 +8,7 @@
  * | `tabs.onUpdated` | resolve only for `url`, `title` or `status === "complete"` |
  * | `tabs.onReplaced` | resolve for `addedTabId` (prerender / back-forward swap, T21) |
  * | `tabs.onRemoved` | drop the tab's dedup entry; resolve |
- * | `windows.onFocusChanged` | `WINDOW_ID_NONE` → focus lost; else resolve |
+ * | `windows.onFocusChanged` | `WINDOW_ID_NONE` → focus lost; else resolve. The attention tracker is told as well — behind the *session-present* gate, so a paused session still reports it — and it debounces the *reducer input* by 2 s (ATTENTION_SPEC §3.1) while resolution stops at once |
  * | `windows.onRemoved` | drop that window's dedup entries; resolve |
  *
  * **Every handler returns before touching any other Chrome API when the gate is
@@ -17,6 +17,7 @@
  * `tabs.onUpdated` is registered without a filter: `UpdateFilter` is not in the
  * minimum Chrome 120 surface, and the `changeInfo` test below is cheaper than the risk.
  */
+import type { AttentionTracker } from "./attention";
 import type { Gate } from "./gate";
 import type { Resolver } from "./resolver";
 
@@ -37,8 +38,14 @@ export type ObservationHandlers = {
   onWindowRemoved(windowId: number): void;
 };
 
-export function createHandlers(deps: { gate: Gate; resolver: Resolver; windowIdNone: number }): ObservationHandlers {
-  const { gate, resolver, windowIdNone } = deps;
+export function createHandlers(deps: {
+  gate: Gate;
+  resolver: Resolver;
+  /** ATTENTION_SPEC §3.1. Absent = focus is not reported (Day 09 behaviour). */
+  attention?: AttentionTracker;
+  windowIdNone: number;
+}): ObservationHandlers {
+  const { gate, resolver, attention, windowIdNone } = deps;
   const off = (): boolean => gate.isOff();
   return {
     onActivated() {
@@ -62,8 +69,24 @@ export function createHandlers(deps: { gate: Gate; resolver: Resolver; windowIdN
       resolver.resolve();
     },
     onFocusChanged(windowId) {
+      const focused = windowId !== windowIdNone;
+      // Attention runs behind the *session-present* gate (D-036 M3): a paused or
+      // on-break session still tracks the device's raw signals, and before the split
+      // this handler returned early on a paused session so the reducer's focus branch
+      // was unreachable. With no session at all both gates are off and nothing runs,
+      // which is all AC-20 asks.
+      if (attention !== undefined && !gate.isPresentOff()) {
+        if (gate.presentState() === "on") attention.focusChanged(focused);
+        else {
+          void gate.isPresent().then((present) => {
+            if (present) attention.focusChanged(focused);
+          });
+        }
+      }
       if (off()) return;
       if (windowId === windowIdNone) {
+        // Observation and attention are deliberately not coupled: resolution stops
+        // immediately, the absence is reported only once it is real (§3.1).
         resolver.focusChanged(false);
         return;
       }

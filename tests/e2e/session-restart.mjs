@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
+import { loadDerivation } from "./derive.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dist = join(root, "dist");
@@ -46,13 +47,16 @@ if (!existsSync(CHROME)) {
   done();
 }
 
-// The exact ActiveState keys (DATA_MODEL v1.3 §2); the validators reject anything else.
+// The exact ActiveState keys (DATA_MODEL v1.7 §2); the validators reject anything else.
 const ACTIVE_REQUIRED = [
   "schemaVersion",
   "session",
   "lastSeenAt",
   "attention",
   "attentionSince",
+  // v1.6 (D-034): the two raw signals `attention` is derived from.
+  "idleState",
+  "browserFocused",
   "awayMs",
   "notified",
   "drift",
@@ -60,7 +64,9 @@ const ACTIVE_REQUIRED = [
   "sessionOverrides",
   "segSeq",
 ];
-const ACTIVE_OPTIONAL = ["current", "lastRelevant", "pending"];
+// v1.7 (D-036 M2): `absentSince` is present exactly while the derived attention is
+// IDLE or LOCKED — which, on an idle headless profile, is most of the time.
+const ACTIVE_OPTIONAL = ["current", "lastRelevant", "pending", "absentSince"];
 const SESSION_REQUIRED = [
   "taskLabel",
   "objective",
@@ -80,7 +86,16 @@ const keysOk = (obj, required, optional) =>
   required.every((k) => k in obj) &&
   Object.keys(obj).every((k) => required.includes(k) || optional.includes(k));
 
-/** Structural check of session.active against DATA_MODEL v1.3 (the TS validator can't load here). */
+/**
+ * ATTENTION_SPEC §2: locked > idle > unfocused > active — the real function, built from
+ * `src/core/session/attention.ts` (D-036 N4). A mirrored ladder here would ratify
+ * whatever the shipped code does, which is exactly how the Day 09 `www.`-stripping bug
+ * survived two test suites.
+ */
+const { deriveAttention } = await loadDerivation();
+const derive = (idleState, browserFocused) => deriveAttention({ idleState, browserFocused });
+
+/** Structural check of session.active against DATA_MODEL v1.7 (the TS validator can't load here). */
 function activeProblems(a, sessionId, state = "ACTIVE") {
   const p = [];
   if (!keysOk(a, ACTIVE_REQUIRED, ACTIVE_OPTIONAL)) p.push("active: keys");
@@ -97,7 +112,17 @@ function activeProblems(a, sessionId, state = "ACTIVE") {
   if (!(a?.lastSeenAt >= s?.startedAt)) p.push("lastSeenAt < startedAt");
   // Review F1: an idle machine (or headless CI) may report idle/locked; any valid value is fine.
   if (!["ACTIVE_INPUT", "IDLE", "LOCKED", "BROWSER_UNFOCUSED"].includes(a?.attention)) p.push("attention");
+  // v1.6: the raw signals, and `attention` really being derived from them.
+  if (!["active", "idle", "locked"].includes(a?.idleState)) p.push("idleState");
+  if (typeof a?.browserFocused !== "boolean") p.push("browserFocused");
+  if (a?.attention !== derive(a?.idleState, a?.browserFocused)) p.push("attention not derived from the raw signals");
   if (!(a?.attentionSince >= s?.startedAt)) p.push("attentionSince");
+  // v1.7: the absence clock exists exactly while the person is away, and cannot predate
+  // the session. The derived value decides, not the raw idleState.
+  const absent = a?.attention === "IDLE" || a?.attention === "LOCKED";
+  if (absent !== "absentSince" in (a ?? {})) p.push(absent ? "absentSince missing" : "absentSince present");
+  if (absent && !(a?.absentSince >= s?.startedAt)) p.push("absentSince before the session");
+  if (absent && !(a?.absentSince <= a?.attentionSince)) p.push("absentSince after attentionSince");
   if (typeof a?.notified?.start !== "number" || Object.keys(a?.notified ?? {}).some((k) => k !== "start"))
     p.push("notified");
   for (const forbidden of ["title", "url", "path"]) if (JSON.stringify(a).includes(`"${forbidden}"`)) p.push(forbidden);
@@ -182,14 +207,21 @@ try {
   };
   const swState = () => swEval(stateFn);
   // Review F1: chrome.idle.queryState and the stored attention, read together in the SW.
-  const IDLE_TO_ATTENTION = { active: "ACTIVE_INPUT", idle: "IDLE", locked: "LOCKED" };
+  // v1.6: the comparison goes through the derivation, with the STORED focus signal —
+  // never an assumption that the machine is in use (the Day 07 F1 lesson).
   const readAttentionPair = (thresholdSec) =>
     swEval(async (sec) => {
       const [idle, items] = await Promise.all([
         chrome.idle.queryState(sec),
         chrome.storage.local.get("session.active"),
       ]);
-      return { idleState: idle, attention: items["session.active"]?.attention ?? null };
+      const active = items["session.active"];
+      return {
+        idleState: idle,
+        attention: active?.attention ?? null,
+        storedIdleState: active?.idleState ?? null,
+        browserFocused: active?.browserFocused ?? null,
+      };
     }, thresholdSec);
   /** Stops every SW, waits 3 s, wakes ours with prefs.get (queued behind Startup). */
   const cdp = await page.createCDPSession();
@@ -309,7 +341,7 @@ try {
   // agrees (an idle transition racing the first read).
   const threshold = wake?.data?.prefs?.idleThresholdSec ?? 300;
   const first = await readAttentionPair(threshold);
-  const matches = (r) => IDLE_TO_ATTENTION[r.idleState] === r.attention;
+  const matches = (r) => derive(r.idleState, r.browserFocused) === r.attention && r.storedIdleState === r.idleState;
   let second = null;
   if (!matches(first)) {
     await sleep(1_000);
@@ -317,7 +349,7 @@ try {
   }
   summary.steps.attentionVsIdle = { thresholdSec: threshold, first, second };
   check(
-    "stored attention matches chrome.idle.queryState in the SW",
+    "stored attention is derived from chrome.idle.queryState and the stored focus signal",
     matches(first) || (second !== null && matches(second)),
     {
       first,
@@ -325,7 +357,7 @@ try {
     },
   );
   const problems = activeProblems(active, sessionId);
-  check("session.active is valid (DATA_MODEL v1.3 shape)", problems.length === 0, problems);
+  check("session.active is valid (DATA_MODEL v1.7 shape)", problems.length === 0, problems);
   const idbActive = await readIdb();
   summary.steps.idbWhileActive = {
     version: idbActive.version,

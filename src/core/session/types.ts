@@ -4,7 +4,7 @@
  */
 import type { MessageKey } from "../messages";
 import type { Classification, Observation } from "../observation/types";
-import type { ActiveSession, ActiveState, EndReason, Mode, Segment } from "../types";
+import type { ActiveSession, ActiveState, EndReason, IdleStateName, Mode, Segment } from "../types";
 
 /** Error codes from API_CONTRACTS §1 (plus the two the Day 07 brief names, see the report). */
 export type ErrorCode =
@@ -58,12 +58,25 @@ export const SESSION_COMMAND_TYPES: readonly SessionCommandType[] = [
 /** The payload is untrusted; the reducer validates it per type. */
 export type SessionCommand = { type: SessionCommandType; payload: unknown };
 
-export type IdleStateName = "active" | "idle" | "locked";
+export type { IdleStateName } from "../types";
 
 export type SessionInput =
-  | { kind: "command"; command: SessionCommand }
+  | {
+      kind: "command";
+      command: SessionCommand;
+      /**
+       * The two raw attention signals, read by the engine for `session.start` only
+       * (ATTENTION_SPEC §2.1, D-035). Absent (or a failed read) = the defaults.
+       */
+      signals?: { idleState?: IdleStateName; browserFocused?: boolean };
+    }
   | { kind: "alarm"; name: string }
   | { kind: "idle"; state: IdleStateName; at: number }
+  /**
+   * Browser focus changed (ARCHITECTURE §5.1.1 `FocusChanged`, ATTENTION_SPEC §3).
+   * `at` is the **debounced** moment: losing focus is held for 2 s in the shell.
+   */
+  | { kind: "focus"; focused: boolean; at: number }
   | { kind: "tick" }
   /** One context change of the focused window's active tab (OBSERVATION_SPEC §3.3). */
   | { kind: "observation"; obs: Observation }
@@ -82,6 +95,13 @@ export type StartupInput = {
   safeMode?: boolean;
   startShown?: boolean;
   shownNotificationIds?: readonly string[];
+  /**
+   * Startup reconciliation re-reads both raw signals (ATTENTION_SPEC §2.1): the engine
+   * fills these from `chrome.idle.queryState(idleThresholdSec)` and
+   * `chrome.windows.getLastFocused().focused`. Absent = unknown, keep what is stored.
+   */
+  idleState?: IdleStateName;
+  browserFocused?: boolean;
 };
 
 export type ReduceContext = {

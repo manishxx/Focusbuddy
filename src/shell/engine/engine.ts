@@ -13,7 +13,9 @@
  * - An ENDING session.active is finished (summary + purge + remove) before any input
  *   is applied (D-023, review F3), so a failed summary write never leaves the user stuck.
  * - Startup gets the notification state from the port (AC-32 start repeat, leftover
- *   fb.* notifications); `idle` events are back-dated by idleThresholdSec (D-023, F7).
+ *   fb.* notifications) and, when a session exists, re-reads both raw attention
+ *   signals (ATTENTION_SPEC §2.1); `session.start` re-reads them too (D-035);
+ *   `idle` events are back-dated by idleThresholdSec (D-023, F7).
  */
 import { classifyPreliminary } from "../../core/observation";
 import type { Classification, Observation } from "../../core/observation";
@@ -36,7 +38,7 @@ import type { DiagRepo, PrefsRepo } from "../storage/kvRepos";
 import { STORAGE_DELETED } from "../storage/kvLock";
 import type { StorageRepos } from "../storage/openStorage";
 import { text } from "./format";
-import type { EffectPorts } from "./ports";
+import type { EffectPorts, SignalsPort } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
 
 const SNAPSHOT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -77,6 +79,11 @@ export type EngineOptions = {
    * a failing hook must not fail the input.
    */
   onState?: (state: ActiveState | null) => void;
+  /**
+   * Re-reads `chrome.idle` and window focus for Startup (ATTENTION_SPEC §2.1).
+   * Absent (tests, and any wake where it can't be read) = keep the stored signals.
+   */
+  signals?: SignalsPort;
 };
 
 export interface Engine {
@@ -270,6 +277,35 @@ export function createEngine(options: EngineOptions): Engine {
     }
   }
 
+  /**
+   * Startup re-reads the two raw attention signals (ATTENTION_SPEC §2.1). A failed
+   * read is not a failed Startup: the stored signals stay.
+   */
+  async function withSignals(
+    state: ActiveState | null,
+    input: SessionInput,
+    idleThresholdSec: number,
+  ): Promise<SessionInput> {
+    const port = options.signals;
+    if (port === undefined) return input;
+    // `session.start` too (D-035): chrome.idle.onStateChanged fires only on a
+    // TRANSITION, so a session begun on an already-idle machine would report
+    // ACTIVE_INPUT until the next transition or SW restart.
+    const forStart = input.kind === "command" && input.command.type === "session.start" && state === null;
+    const forStartup = input.kind === "startup" && input.corrupt !== true;
+    // AC-20 ("no work without a session"): with no session, or one that is already
+    // ending, Startup's reducer ignores the signals, so Chrome is not touched for them.
+    if (forStartup && (state === null || state.session.state === "ENDING")) return input;
+    if (!forStart && !forStartup) return input;
+    const read: Awaited<ReturnType<SignalsPort["read"]>> = await port.read(idleThresholdSec).catch(() => ({}));
+    const signals = {
+      ...(read.idleState !== undefined && { idleState: read.idleState }),
+      ...(read.browserFocused !== undefined && { browserFocused: read.browserFocused }),
+    };
+    if (input.kind === "command") return { ...input, signals };
+    return { ...input, ...signals };
+  }
+
   /** Startup reads what the reducer can't: which notifications are showing. */
   async function withNotificationState(state: ActiveState | null, input: SessionInput): Promise<SessionInput> {
     if (input.kind !== "startup" || input.corrupt === true) return input;
@@ -290,7 +326,7 @@ export function createEngine(options: EngineOptions): Engine {
     // the last real input (the reducer clamps it to attentionSince / startedAt).
     const backdated: SessionInput =
       raw.kind === "idle" && raw.state === "idle" ? { ...raw, at: raw.at - prefs.idleThresholdSec * 1_000 } : raw;
-    const input = await withNotificationState(state, backdated);
+    const input = await withNotificationState(state, await withSignals(state, backdated, prefs.idleThresholdSec));
     let result: ReduceResult;
     try {
       result = reduce(state, input, {

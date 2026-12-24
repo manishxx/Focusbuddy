@@ -577,6 +577,179 @@ describe("D-023 review F7: idle events are back-dated by idleThresholdSec", () =
   });
 });
 
+describe("ATTENTION_SPEC §2.1: Startup re-reads both raw signals", () => {
+  const signalsPort = (read: () => Promise<{ idleState?: "active" | "idle" | "locked"; browserFocused?: boolean }>) => {
+    const calls: number[] = [];
+    return {
+      calls,
+      port: {
+        read: (sec: number) => {
+          calls.push(sec);
+          return read();
+        },
+      },
+    };
+  };
+
+  it("queries chrome.idle with the preference and applies both values", async () => {
+    const h = await harness();
+    await h.repos.prefs.update({ idleThresholdSec: 900 });
+    const s = signalsPort(() => Promise.resolve({ idleState: "locked" as const, browserFocused: false }));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    await engine.enqueue({ kind: "startup" });
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.idleState, read.state.browserFocused, read.state.attention]).toEqual([
+      "locked",
+      false,
+      "LOCKED",
+    ]);
+    // Startup is also enqueued by the harness-free path, so only the last call matters.
+    expect(s.calls.at(-1)).toBe(900);
+  });
+
+  it("a failed read is not a failed Startup: the stored signals stay", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.reject(new Error("no idle permission")));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    const reply = await engine.enqueue({ kind: "startup" });
+    expect(reply.ok).toBe(true);
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.idleState, read.state.browserFocused]).toEqual(["active", true]);
+  });
+
+  it("a partial read applies only what it returned", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.resolve({ browserFocused: false }));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    await engine.enqueue({ kind: "startup" });
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.idleState, read.state.attention]).toEqual(["active", "BROWSER_UNFOCUSED"]);
+  });
+
+  it("AC-20: Startup with no session (or an ending one) reads nothing; session.start does", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.resolve({ idleState: "idle" as const }));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue({ kind: "startup" });
+    expect(s.calls).toEqual([]);
+    // D-035: the start command reads them, because onStateChanged only fires on a change.
+    await engine.enqueue(command("session.start", startDraft));
+    expect(s.calls).toHaveLength(1);
+    await engine.enqueue({ kind: "startup" });
+    expect(s.calls).toHaveLength(2);
+    await engine.enqueue(command("session.stop", {}));
+    const afterStop = s.calls.length;
+    await engine.enqueue({ kind: "startup" });
+    expect(s.calls).toHaveLength(afterStop);
+  });
+
+  it("D-035: session.start stores the re-read signals, so an already-idle machine is not 'active'", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.resolve({ idleState: "idle" as const, browserFocused: true }));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue(command("session.start", startDraft));
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.idleState, read.state.attention, read.state.attentionSince]).toEqual([
+      "idle",
+      "IDLE",
+      T0,
+    ]);
+  });
+
+  it("D-035: a failed read never blocks a start — the defaults stand", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.reject(new Error("no idle permission")));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    const reply = await engine.enqueue(command("session.start", startDraft));
+    expect(reply.ok).toBe(true);
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.idleState, read.state.browserFocused, read.state.attention]).toEqual([
+      "active",
+      true,
+      "ACTIVE_INPUT",
+    ]);
+  });
+
+  it("D-035: a pause closes the open segment in the real store and clears `current`", async () => {
+    const h = await harness();
+    const engine = engineFor(h, fakePorts());
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    await engine.enqueue({
+      kind: "observation",
+      obs: {
+        tabId: 7,
+        host: "docs.example.com",
+        at: h.clock.now(),
+        flags: { excluded: false, internal: false, placeholder: false, ephemeral: false },
+      },
+    });
+    h.clock.advance(MIN);
+    await engine.enqueue(command("session.pause", {}));
+    const read = await h.repos.active.get();
+    const sessionId = "state" in read ? read.state.session.id : "";
+    expect("state" in read && read.state.current).toBeUndefined();
+    const segments = (await h.repos.segments?.listForSession(sessionId)) ?? [];
+    expect(segments.map((x) => [x.seq, x.start, x.end])).toEqual([[0, T0 + MIN, T0 + 2 * MIN]]);
+  });
+
+  it("the signals are not read for any other input", async () => {
+    const h = await harness();
+    const s = signalsPort(() => Promise.resolve({ idleState: "idle" as const }));
+    const engine = engineFor(h, fakePorts(), { signals: s.port });
+    await engine.enqueue(command("session.start", startDraft));
+    const before = s.calls.length;
+    await engine.enqueue({ kind: "tick" });
+    await engine.enqueue({ kind: "idle", state: "active", at: h.clock.now() });
+    await engine.enqueue({ kind: "focus", focused: false, at: h.clock.now() });
+    expect(s.calls.length).toBe(before);
+  });
+
+  it("a focus input reaches the reducer and is persisted", async () => {
+    const h = await harness();
+    const engine = engineFor(h, fakePorts());
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    expect((await engine.enqueue({ kind: "focus", focused: false, at: h.clock.now() })).ok).toBe(true);
+    const read = await h.repos.active.get();
+    expect("state" in read && [read.state.browserFocused, read.state.attention]).toEqual([false, "BROWSER_UNFOCUSED"]);
+  });
+
+  it("AC-19: an attention change writes a closed and an open segment to the store", async () => {
+    const h = await harness();
+    const engine = engineFor(h, fakePorts());
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(MIN);
+    await engine.enqueue({
+      kind: "observation",
+      obs: {
+        tabId: 7,
+        host: "docs.example.com",
+        at: h.clock.now(),
+        flags: { excluded: false, internal: false, placeholder: false, ephemeral: false },
+      },
+    });
+    h.clock.advance(MIN);
+    await engine.enqueue({ kind: "focus", focused: false, at: h.clock.now() });
+    const read = await h.repos.active.get();
+    const sessionId = "state" in read ? read.state.session.id : "";
+    const segments = (await h.repos.segments?.listForSession(sessionId)) ?? [];
+    expect(segments.map((x) => [x.seq, x.attention, x.end !== undefined])).toEqual([
+      [0, "ACTIVE_INPUT", true],
+      [1, "BROWSER_UNFOCUSED", false],
+    ]);
+    expect(segments[0]?.end).toBe(T0 + 2 * MIN);
+    expect(segments[1]?.start).toBe(T0 + 2 * MIN);
+    expect(segments.every((x) => x.host === "docs.example.com")).toBe(true);
+  });
+});
+
 describe("safe mode (DATA_MODEL §5): monitoring disabled", () => {
   const SAFE = [{ code: "safe_mode" as const, at: T0 }];
   const COMMANDS: Array<[string, unknown]> = [

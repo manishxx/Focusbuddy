@@ -3,7 +3,9 @@
  * explicit wrappers: every chrome API is called directly (lint fb/chrome-access).
  * Not unit-tested (no logic beyond argument mapping); exercised by the e2e test.
  */
-import type { ActionPort, AlarmsPort, EffectPorts, NotificationsPort } from "../engine/ports";
+import { detectionIntervalSec } from "../../core/session";
+import type { IdleStateName } from "../../core/types";
+import type { ActionPort, AlarmsPort, EffectPorts, NotificationsPort, SignalsPort } from "../engine/ports";
 import { kvSnapshotPort } from "../engine/snapshotPort";
 import { chromeSessionArea } from "../storage/kv";
 
@@ -46,6 +48,35 @@ export const chromeAction: ActionPort = {
   },
   setTitle: (title) => chrome.action.setTitle({ title }),
 };
+
+/**
+ * The two raw attention signals for Startup (ATTENTION_SPEC §2.1). Each call is
+ * independent: one failing must not hide the other, so the reducer keeps whatever it
+ * could not re-read.
+ */
+export const chromeSignals: SignalsPort = {
+  read: async (idleThresholdSec) => {
+    const [idle, win] = await Promise.allSettled([
+      chrome.idle.queryState(detectionIntervalSec(idleThresholdSec)),
+      chrome.windows.getLastFocused({ populate: false }),
+    ]);
+    const idleState: IdleStateName | undefined = idle.status === "fulfilled" ? idle.value : undefined;
+    const browserFocused = win.status === "fulfilled" ? win.value.focused : undefined;
+    return {
+      ...(idleState !== undefined && { idleState }),
+      ...(browserFocused !== undefined && { browserFocused }),
+    };
+  },
+};
+
+/** `idle.setDetectionInterval` accepts 15 s or more (FR-M3); prefs already enforce 15–1800. */
+export function setDetectionInterval(seconds: number): void {
+  try {
+    chrome.idle.setDetectionInterval(detectionIntervalSec(seconds));
+  } catch {
+    // Not fatal: the default (60 s) stays in effect.
+  }
+}
 
 export function chromeEffectPorts(options: { persistAcrossSessions: boolean }): EffectPorts {
   return {

@@ -14,6 +14,7 @@ import type { Observation } from "../observation/types";
 import { SEGMENT_CAP } from "../storage/limits";
 import { HOSTLESS_REASONS } from "../storage/validate";
 import type { ActiveSession, ActiveState, EndReason, Notified, Segment } from "../types";
+import { type AttentionSignals, DEFAULT_SIGNALS, deriveAttention, isAbsent, withSignals } from "./attention";
 import { parseEmpty, parseMinutes, parseNote, parseStartPayload } from "./draft";
 import { alarmsFor, clearAllAlarms, notificationIds, presentation } from "./present";
 import {
@@ -138,16 +139,21 @@ function autoEnd(st: ActiveState, ctx: Ctx, expiredReason: EndReason = "time_up"
 /** PAUSED/ON_BREAK → ACTIVE on a user command: closes the pause and re-arms the ACTIVE alarms. */
 function backToActive(st: ActiveState, ctx: Ctx, extra: Effect[]): ActiveState {
   const s = omitSession(st.session, "breakEndsAt", "awaitingContinue", "awaySince");
-  // A user command means the user is here: attention restarts as ACTIVE_INPUT, so a stale
-  // IDLE/LOCKED from before the pause can't auto-pause again at the next tick.
+  // A user command means the user is here, and it came from an extension surface, so
+  // the browser has focus: BOTH raw signals restart at "present" and attention derives
+  // to ACTIVE_INPUT (D-022 "resuming resets attention"). A stale IDLE/LOCKED from
+  // before the pause therefore can't auto-pause again at the next tick.
   const next: ActiveState = {
     ...st,
     session: { ...s, state: "ACTIVE", pauses: closeOpen(s.pauses, ctx.at) },
     lastSeenAt: ctx.at,
-    attention: "ACTIVE_INPUT",
+    ...DEFAULT_SIGNALS,
+    attention: deriveAttention(DEFAULT_SIGNALS),
     attentionSince: ctx.at,
     drift: onTask(ctx.at),
   };
+  // ACTIVE_INPUT ends any absence run (v1.7).
+  delete next.absentSince;
   extra.push(
     { type: "ScheduleAlarm", name: "fb.sessionEnd", when: endsAt(next.session, ctx.at) },
     { type: "ScheduleAlarm", name: "fb.tick", periodMin: TICK_PERIOD_MIN },
@@ -156,6 +162,37 @@ function backToActive(st: ActiveState, ctx: Ctx, extra: Effect[]): ActiveState {
     { type: "ClearAlarm", name: "fb.breakPrompt" },
   );
   return next;
+}
+
+/**
+ * D-035: entering PAUSED or ON_BREAK closes the open segment and clears `current`.
+ * Paused time is not attributable to a host, and a row spanning an absence is exactly
+ * the wrong record to hand the summary. Returning to ACTIVE leaves `current` empty and
+ * the shell resolves once (D-032 M5), so a new segment opens for whatever the user is
+ * actually looking at now — which may not be where they were before the break.
+ *
+ * The close is emitted at the cap too: the held row is a real stored row, `closeSegment`
+ * names its `seq`, and leaving it open across the absence is the record this rule exists
+ * to prevent. `segSeq` is untouched — nothing is appended here.
+ */
+function closeCurrent(st: ActiveState, at: number): { state: ActiveState; effects: Effect[] } {
+  const open = st.current;
+  if (open === undefined) return { state: st, effects: [] };
+  const next = { ...st };
+  delete next.current;
+  return {
+    state: next,
+    effects: [
+      {
+        type: "CloseSegment",
+        sessionId: st.session.id,
+        seq: open.segmentSeq,
+        // The pause's own start, never before the segment opened. Callers pass a time
+        // that is already clamped to now (`from` for a pause, `ctx.at` for a break).
+        end: Math.max(open.since, at),
+      },
+    ],
+  };
 }
 
 /** ACTIVE → PAUSED (manual pause or absence auto-pause). */
@@ -167,14 +204,16 @@ function toPaused(st: ActiveState, ctx: Ctx, from: number, kind: "pause" | "auto
     pauses: [...s.pauses, { from, kind }],
     ...(kind === "auto_absent" && { awaitingContinue: true, awaySince: from }),
   };
+  const closed = closeCurrent(st, from);
   const next: ActiveState = {
-    ...st,
+    ...closed.state,
     session,
     lastSeenAt: ctx.at,
     drift: onTask(ctx.at),
     notified: kind === "auto_absent" ? omitNotified(st.notified, "continuePrompt") : st.notified,
   };
   return ok(next, [
+    ...closed.effects,
     { type: "ClearAlarm", name: "fb.tick" },
     { type: "ClearAlarm", name: "fb.sessionEnd" },
     { type: "ScheduleAlarm", name: "fb.stalePause", when: from + STALE_PAUSE_MS },
@@ -182,17 +221,32 @@ function toPaused(st: ActiveState, ctx: Ctx, from: number, kind: "pause" | "auto
   ]);
 }
 
-/** LOCKED ≥ 10 min or IDLE ≥ 30 min (from attentionSince) → auto-pause, then the stale check. */
+/**
+ * LOCKED ≥ 10 min or IDLE ≥ 30 min → auto-pause, then the stale check.
+ *
+ * The clock is `absentSince` (v1.7, D-036 M2), the start of the current continuous
+ * absence, **not** `attentionSince`: idle at T+1 and locked at T+26 is one absence of
+ * 25 minutes, and reading `attentionSince` restarted the lock clock at T+26 and slid
+ * the pause to T+36, banking ten minutes of established absence as session time.
+ * Someone who locks a screen that has already been idle past the 10-minute mark is
+ * therefore paused at once, which is right: the product already knew they were gone.
+ */
 function maybeAutoPause(st: ActiveState, ctx: Ctx): ReduceResult | null {
   if (st.session.state !== "ACTIVE") return null;
-  const away = ctx.at - st.attentionSince;
+  const absentSince = st.absentSince;
+  if (absentSince === undefined) return null;
+  const away = ctx.at - absentSince;
   const hit =
     (st.attention === "LOCKED" && away >= LOCKED_AUTO_PAUSE_MS) ||
     (st.attention === "IDLE" && away >= IDLE_AUTO_PAUSE_MS);
   if (!hit) return null;
-  // Never overlap an earlier pause (that would count the same time twice).
+  // Never overlap an earlier pause (that would count the same time twice), and never
+  // overlap the open segment either (D-036 N2): a title update or a prerender swap can
+  // open a segment after the last real input, and the raw and session tiers must not
+  // claim the same milliseconds. The auto-pause *timing* above still uses the
+  // back-dated absence clock; only the interval's start is floored.
   const lastEnd = st.session.pauses.reduce((m, p) => Math.max(m, p.to ?? p.from), st.session.startedAt);
-  const from = Math.min(ctx.at, Math.max(st.attentionSince, lastEnd));
+  const from = Math.min(ctx.at, Math.max(absentSince, lastEnd, st.current?.since ?? 0));
   const paused = toPaused(st, ctx, from, "auto_absent");
   if (paused.state === null) return paused;
   const stale = autoEnd(paused.state, ctx);
@@ -213,7 +267,19 @@ function breakNotification(st: ActiveState, ctx: Ctx): Effect {
 
 // ---- commands ----
 
-function start(st: ActiveState | null, payload: unknown, ctx: Ctx): ReduceResult {
+function start(
+  st: ActiveState | null,
+  payload: unknown,
+  ctx: Ctx,
+  /**
+   * D-035: the engine re-reads `chrome.idle` and window focus for `session.start` too,
+   * because `onStateChanged` only fires on a TRANSITION — a session begun on a machine
+   * that is ALREADY idle would otherwise report ACTIVE_INPUT until the next transition
+   * or SW restart, and Day 12's summary would credit that time as focused. A failed
+   * read falls back to DEFAULT_SIGNALS: it must never block starting a session.
+   */
+  signals: Partial<AttentionSignals> | undefined,
+): ReduceResult {
   if (st !== null) return fail(st, "invalid_state", { activeSessionId: st.session.id });
   const parsed = parseStartPayload(payload, ctx.defaultMode);
   if (!parsed.ok) return fail(null, parsed.error);
@@ -222,11 +288,21 @@ function start(st: ActiveState | null, payload: unknown, ctx: Ctx): ReduceResult
   const { config, plannedMin } = parsed.value;
   const at = ctx.at;
   const generic = ctx.privateNotifications;
+  const start: AttentionSignals = {
+    idleState: isIdleState(signals?.idleState) ? signals.idleState : DEFAULT_SIGNALS.idleState,
+    browserFocused:
+      typeof signals?.browserFocused === "boolean" ? signals.browserFocused : DEFAULT_SIGNALS.browserFocused,
+  };
+  const attention = deriveAttention(start);
   const next: ActiveState = {
     schemaVersion: 1,
     session: { ...config, id, state: "ACTIVE", startedAt: at, plannedMin, extensionsMin: 0, pauses: [] },
     lastSeenAt: at,
-    attention: "ACTIVE_INPUT",
+    ...start,
+    attention,
+    // A session begun on a machine that is already away starts its absence clock now,
+    // so the 30-minute rule counts from the start (v1.7).
+    ...(isAbsent(attention) && { absentSince: at }),
     attentionSince: at,
     awayMs: 0,
     notified: { start: at },
@@ -247,8 +323,13 @@ function start(st: ActiveState | null, payload: unknown, ctx: Ctx): ReduceResult
   );
 }
 
-function command(st: ActiveState | null, cmd: SessionCommand, ctx: Ctx): ReduceResult {
-  if (cmd.type === "session.start") return start(st, cmd.payload, ctx);
+function command(
+  st: ActiveState | null,
+  cmd: SessionCommand,
+  ctx: Ctx,
+  signals: Partial<AttentionSignals> | undefined,
+): ReduceResult {
+  if (cmd.type === "session.start") return start(st, cmd.payload, ctx, signals);
   const p = cmd.payload;
   // Payload shape first: a malformed message changes nothing (API_CONTRACTS §1).
   switch (cmd.type) {
@@ -346,14 +427,16 @@ function breakStart(st: ActiveState | null, minutes: number, ctx: Ctx): ReduceRe
   if (s.state !== "ACTIVE") return fail(st, "invalid_state");
   // BR-2: the break can't outlast the session (its clock is stopped during the break).
   const breakEndsAt = Math.min(ctx.at + minutes * MINUTE_MS, ctx.at + remainingMs(s, ctx.at));
+  const closed = closeCurrent(st, ctx.at);
   const next: ActiveState = {
-    ...st,
+    ...closed.state,
     session: { ...s, state: "ON_BREAK", pauses: [...s.pauses, { from: ctx.at, kind: "break" }], breakEndsAt },
     lastSeenAt: ctx.at,
     drift: onTask(ctx.at),
     notified: omitNotified(st.notified, "breakOver", "breakRepeat"),
   };
   return ok(next, [
+    ...closed.effects,
     { type: "ScheduleAlarm", name: "fb.breakEnd", when: breakEndsAt },
     { type: "ScheduleAlarm", name: "fb.stalePause", when: ctx.at + STALE_PAUSE_MS },
     { type: "ClearAlarm", name: "fb.tick" },
@@ -440,42 +523,164 @@ function tick(st: ActiveState | null, ctx: Ctx): ReduceResult {
   return ok(next, presentation(next, ctx.at, ctx.privateNotifications));
 }
 
-const ATTENTION = { active: "ACTIVE_INPUT", idle: "IDLE", locked: "LOCKED" } as const;
+/** The input is untrusted at runtime, whatever its declared type says. */
+function isIdleState(v: unknown): v is AttentionSignals["idleState"] {
+  return v === "active" || v === "idle" || v === "locked";
+}
+
+/**
+ * AC-19 (ATTENTION_SPEC §4): a derived-attention change closes the open segment and
+ * opens a new one with the same `host`, `class` and `reason` and the **new**
+ * attention, so idle, locked and unfocused time is reportable separately.
+ *
+ * Nothing is written when the session is not ACTIVE (a paused session records
+ * nothing, OBSERVATION_SPEC §2.2) or when no segment is open; the change is still
+ * stored, and the next observation opens its segment with the current value.
+ *
+ * At `SEGMENT_CAP - 1` the change is absorbed into the held row, exactly as an
+ * observation is (D-032): `append` never overwrites an existing `[sessionId, seq]`,
+ * so re-appending the held seq would be refused and the time lost altogether.
+ */
+function attentionSegment(
+  prev: ActiveState,
+  next: ActiveState,
+  at: number,
+  ctx: Ctx,
+): { state: ActiveState; effects: Effect[] } {
+  const open = prev.current;
+  if (prev.session.state !== "ACTIVE" || open === undefined) return { state: next, effects: [] };
+  const cap = ctx.segmentCap ?? SEGMENT_CAP;
+  if (open.segmentSeq >= cap - 1) return { state: next, effects: [] };
+  // The boundary never moves backwards past the open segment's start, and never past
+  // now: a back-dated idle event must not open a segment before the previous one closed.
+  const boundary = Math.max(open.since, Math.min(at, ctx.at));
+  const seq = next.segSeq;
+  const opened: Segment = {
+    sessionId: prev.session.id,
+    seq,
+    start: boundary,
+    class: open.class,
+    reason: open.reason,
+    attention: next.attention,
+    ...(open.host !== undefined && { host: open.host }),
+  };
+  return {
+    state: {
+      ...next,
+      segSeq: Math.min(seq + 1, cap - 1),
+      current: { ...open, segmentSeq: seq, since: boundary },
+    },
+    effects: [
+      { type: "CloseSegment", sessionId: prev.session.id, seq: open.segmentSeq, end: boundary },
+      { type: "AppendSegment", segment: opened },
+    ],
+  };
+}
+
+/**
+ * One raw-signal change (`idle` or `focus`), applied through the one derivation
+ * helper. The auto-pause rules read the **derived** value, so an unfocused window
+ * never counts toward the idle or locked clock (ATTENTION_SPEC §5).
+ */
+function signalChange(st: ActiveState, patch: Partial<AttentionSignals>, at: number, ctx: Ctx): ReduceResult {
+  const applied = withSignals(st, patch, at);
+  if (applied.state === st) return ok(st, []);
+  const moved = applied.changed
+    ? attentionSegment(st, applied.state, at, ctx)
+    : { state: applied.state, effects: [] as Effect[] };
+  const next: ActiveState = { ...moved.state, lastSeenAt: ctx.at };
+  const paused = st.session.state === "ACTIVE" ? maybeAutoPause(next, ctx) : null;
+  if (paused !== null) return { ...paused, effects: [...moved.effects, ...paused.effects] };
+  return ok(next, [...moved.effects, { type: "PublishSnapshot" }]);
+}
+
+/** The event's own time, never before the session (or the last change) and never after now. */
+function signalAt(st: ActiveState, raw: number, ctx: Ctx): number {
+  if (!Number.isFinite(raw)) return ctx.at;
+  return Math.min(ctx.at, Math.max(raw, st.session.startedAt, st.attentionSince));
+}
 
 function idle(st: ActiveState | null, input: { state: string; at: number }, ctx: Ctx): ReduceResult {
   if (st === null || st.session.state === "ENDING") return ok(st, []);
-  const mapped =
-    input.state === "active" || input.state === "idle" || input.state === "locked" ? ATTENTION[input.state] : null;
-  if (mapped === null) return ok(st, []);
+  if (!isIdleState(input.state)) return ok(st, []);
+  const idleState = input.state;
   const auto0 = autoEnd(st, ctx);
   if (auto0 !== null) return auto0;
   const s = st.session;
-  const at = Number.isFinite(input.at) ? Math.min(ctx.at, Math.max(input.at, s.startedAt, st.attentionSince)) : ctx.at;
-  if (s.state === "PAUSED" && s.awaitingContinue === true && mapped === "ACTIVE_INPUT") {
-    const back: ActiveState = { ...st, attention: mapped, attentionSince: at, lastSeenAt: ctx.at };
+  const at = signalAt(st, input.at, ctx);
+  // ARCHITECTURE §5.1.1: the continue prompt is tied to the RAW idle signal going
+  // "active", not to the derived value — a user who comes back to the machine with
+  // Chrome in the background is exactly who the notification is for.
+  if (s.state === "PAUSED" && s.awaitingContinue === true && idleState === "active") {
+    const back: ActiveState = { ...withSignals(st, { idleState }, at).state, lastSeenAt: ctx.at };
     if (st.notified.continuePrompt !== undefined) return ok(back, [{ type: "PublishSnapshot" }]);
     const next: ActiveState = { ...back, notified: { ...st.notified, continuePrompt: ctx.at } };
-    return ok(next, [
-      {
-        type: "ShowNotification",
-        id: notificationIds(s.id).continue,
-        titleKey: "continue.title",
-        bodyKey: "continue.body",
-        vars: {},
-        generic: ctx.privateNotifications,
-      },
-      { type: "PublishSnapshot" },
-    ]);
+    return ok(next, [continueNotification(s.id, ctx), { type: "PublishSnapshot" }]);
   }
-  if (s.state !== "ACTIVE") return ok(st, []);
-  const next: ActiveState =
-    mapped === st.attention ? st : { ...st, attention: mapped, attentionSince: at, lastSeenAt: ctx.at };
-  return maybeAutoPause(next, ctx) ?? ok(next, next === st ? [] : [{ type: "PublishSnapshot" }]);
+  return signalChange(st, { idleState }, at, ctx);
+}
+
+/**
+ * `windows.onFocusChanged`, already debounced by the shell (ATTENTION_SPEC §3.1): the
+ * reducer stays a pure function of the events it is given, and `BROWSER_UNFOCUSED`
+ * has no auto-pause rule of its own — the user is at the machine.
+ */
+function focus(st: ActiveState | null, input: { focused: boolean; at: number }, ctx: Ctx): ReduceResult {
+  if (st === null || st.session.state === "ENDING") return ok(st, []);
+  if (typeof input.focused !== "boolean") return ok(st, []);
+  const auto0 = autoEnd(st, ctx);
+  if (auto0 !== null) return auto0;
+  return signalChange(st, { browserFocused: input.focused }, signalAt(st, input.at, ctx), ctx);
 }
 
 // ---- reconciliation (§4, §5.1.1 "Reconciliation (Day 07 scope)") ----
 
+/**
+ * ATTENTION_SPEC §2.1: startup reconciliation re-reads both raw signals, so a lock or
+ * a focus change that happened while the worker was stopped is not missed. It is
+ * applied **after** the gap and auto-pause decisions, which read the stored attention
+ * (D-023's "no double counting" rule depends on the value as it was persisted).
+ */
 function startup(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceResult {
+  const result = startupInner(st, input, ctx);
+  const state = result.state;
+  if (state === null || result.error !== undefined || state.session.state === "ENDING") return result;
+  const patch: Partial<AttentionSignals> = {
+    ...(input.idleState !== undefined && { idleState: input.idleState }),
+    ...(input.browserFocused !== undefined && { browserFocused: input.browserFocused }),
+  };
+  if (Object.keys(patch).length === 0) return result;
+  const applied = signalChange(state, patch, ctx.at, ctx);
+  const promptEffects = startupContinuePrompt(applied.state ?? state, input, ctx);
+  if (applied.state === state && promptEffects.length === 0) return result;
+  const prompted =
+    promptEffects.length > 0 && applied.state !== null
+      ? { ...applied.state, notified: { ...applied.state.notified, continuePrompt: ctx.at } }
+      : applied.state;
+  const published = result.effects.some((e) => e.type === "PublishSnapshot");
+  const own = [...promptEffects, ...applied.effects];
+  const extra = published ? own.filter((e) => e.type !== "PublishSnapshot") : own;
+  const effects =
+    published || extra.some((e) => e.type === "PublishSnapshot")
+      ? extra
+      : [...extra, { type: "PublishSnapshot" } as const];
+  return { ...applied, state: prompted, effects: [...result.effects, ...effects] };
+}
+
+/**
+ * D-036 N1: D-023's rule — the continue prompt follows the **raw** `active` signal —
+ * applies to a startup re-read as well. `chrome.idle.onStateChanged` fires only on a
+ * transition, so a PAUSED session that is still awaiting a continue when the SW wakes
+ * on an already-active machine would otherwise wait for an event that never comes.
+ */
+function startupContinuePrompt(st: ActiveState | null, input: StartupInput, ctx: Ctx): Effect[] {
+  if (st === null || input.idleState !== "active") return [];
+  const s = st.session;
+  if (s.state !== "PAUSED" || s.awaitingContinue !== true || st.notified.continuePrompt !== undefined) return [];
+  return [continueNotification(s.id, ctx)];
+}
+
+function startupInner(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceResult {
   if (input.corrupt === true) {
     // DATA_MODEL §8: an invalid session.active is ended as stale_pause with no summary.
     // There is no readable session, so there is nothing to summarise; the engine removes it.
@@ -541,15 +746,26 @@ function startup(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceR
     }
   }
   if (!away) return withStartRepeat(st, input, ctx);
+  // ARCHITECTURE §4 step 6 (D-036 C2): the open segment is closed at **lastSeenAt**,
+  // the last moment the browser was running. Closing it at `now` credited the whole
+  // browser-closed gap to one host *and* counted it in `awayMs` — the same
+  // milliseconds in two tiers. Both gap branches close it: the short-gap branch never
+  // implemented step 6 at all.
+  const closedAway = closeCurrent(st, st.lastSeenAt);
   // Attention restarts at now, so a later back-dated idle event can't reach into the gap.
   const withAway: ActiveState = {
-    ...st,
+    ...closedAway.state,
     awayMs: st.awayMs + gap,
     lastSeenAt: ctx.at,
-    attention: "ACTIVE_INPUT",
+    ...DEFAULT_SIGNALS,
+    attention: deriveAttention(DEFAULT_SIGNALS),
     attentionSince: ctx.at,
   };
-  if (gap < AWAY_AUTO_PAUSE_MS) return withStartRepeat(withAway, input, ctx);
+  delete withAway.absentSince;
+  if (gap < AWAY_AUTO_PAUSE_MS) {
+    const short = withStartRepeat(withAway, input, ctx);
+    return { ...short, effects: [...closedAway.effects, ...short.effects] };
+  }
   // ≥ 10 min: auto-pause at now (D-016 anti-covert rule); the user is back, so the
   // continue prompt is shown once right away.
   const next: ActiveState = {
@@ -564,7 +780,12 @@ function startup(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceR
     drift: onTask(ctx.at),
     notified: { ...st.notified, continuePrompt: ctx.at },
   };
-  return ok(next, [...alarmsFor(next, ctx.at), continueNotification(s.id, ctx), ...show(next, ctx)]);
+  return ok(next, [
+    ...closedAway.effects,
+    ...alarmsFor(next, ctx.at),
+    continueNotification(s.id, ctx),
+    ...show(next, ctx),
+  ]);
 }
 
 function continueNotification(sessionId: string, ctx: Ctx): Effect {
@@ -721,11 +942,13 @@ export function reduceSession(state: ActiveState | null, input: SessionInput, co
   const ctx: Ctx = { ...context, at };
   switch (input.kind) {
     case "command":
-      return command(state, input.command, ctx);
+      return command(state, input.command, ctx, input.signals);
     case "alarm":
       return alarm(state, input.name, ctx);
     case "idle":
       return idle(state, input, ctx);
+    case "focus":
+      return focus(state, input, ctx);
     case "tick":
       return tick(state, ctx);
     case "observation":

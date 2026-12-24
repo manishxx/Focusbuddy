@@ -13,7 +13,10 @@
 //          `current` carries `reason`, so a reason-only change closes the segment).
 //   AC-21  A private window: with incognito monitoring off (the default) no event
 //          reaches the pipeline, and an all-stores scan finds no private host, title
-//          or path anywhere.
+//          or path anywhere. (Day 10: focus moving to a window the extension cannot
+//          see is reported by Chrome as WINDOW_ID_NONE, so attention becomes
+//          BROWSER_UNFOCUSED and AC-19 writes a continuation segment for the tab that
+//          was already open. It carries nothing from the private tab.)
 //
 // Plus: the DATA_MODEL v1.5 `current` shape (reason, no obsKey), invariant 2, a
 // hash-routed `/#/login` really being excluded in Chrome (Day 09 review fault 1),
@@ -425,15 +428,42 @@ try {
   await settle();
   const privateAfter = await readSegments(sessionId);
   const privateStores = await readStores();
+  const lastBefore = privateBefore[privateBefore.length - 1];
+  const addedByPrivate = privateAfter.slice(privateBefore.length);
   summary.steps.private = {
-    added: privateAfter.length - privateBefore.length,
+    added: addedByPrivate.length,
     hostlessSegments: privateAfter.filter((s) => s.host === undefined).length,
+    addedRows: addedByPrivate.map((s) => ({ host: s.host, class: s.class, reason: s.reason, attention: s.attention })),
+    lastBefore: { host: lastBefore?.host, class: lastBefore?.class, reason: lastBefore?.reason },
   };
-  check(
-    "AC-21: incognito monitoring is off by default, so a private window adds no segment",
-    privateAfter.length === privateBefore.length,
-    summary.steps.private,
-  );
+  // Day 10: a private window taking focus is a window this extension cannot see, so
+  // Chrome reports WINDOW_ID_NONE and attention becomes BROWSER_UNFOCUSED, which writes
+  // an attention-boundary segment (AC-19). That row is a continuation of the segment
+  // that was already open — same host, class and reason, new attention — and never
+  // carries anything from the private tab. Anything else is a real AC-21 bug.
+  //
+  // D-036 M5(a): the count is asserted explicitly. `addedByPrivate.every(...)` is true
+  // of an empty array, so when no row is added at all this check used to pass without
+  // examining anything — and whether a row is added depends on the environment's focus
+  // behaviour, so the zero case is reported as a skip note instead of a silent pass.
+  const continuation = (s) =>
+    s.host === lastBefore?.host &&
+    s.class === lastBefore?.class &&
+    s.reason === lastBefore?.reason &&
+    s.attention !== lastBefore?.attention;
+  if (addedByPrivate.length === 0) {
+    note(
+      "AC-21's segment check examined nothing: the private window added no segment at all in this " +
+        "run, so there was no row to classify. The all-stores privacy scan below still ran, and it " +
+        "is the half that would catch a leak.",
+    );
+  } else {
+    check(
+      "AC-21: incognito monitoring is off by default, so a private window produces no CONTEXT segment",
+      addedByPrivate.every(continuation),
+      summary.steps.private,
+    );
+  }
   check(
     "AC-21: an all-stores scan finds no private host, title or path anywhere",
     !JSON.stringify(privateStores).includes(PRIVATE_HOST) &&

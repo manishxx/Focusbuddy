@@ -33,7 +33,9 @@ function rig(
   const observed: Observation[] = [];
   const diag: string[] = [];
   let submits = 0;
-  const gate = createGate({ hasActiveSession: () => Promise.resolve(options.session !== false) });
+  const gate = createGate({
+    readSession: () => Promise.resolve({ recording: options.session !== false, present: options.session !== false }),
+  });
   const resolver = createResolver({
     gate,
     tabs: f.tabs,

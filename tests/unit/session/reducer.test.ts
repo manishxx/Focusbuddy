@@ -519,12 +519,16 @@ describe("row: ACTIVE + IdleChanged", () => {
     expect(run(a, { kind: "idle", state: "weird" as "idle", at: T0 }, T0)).toEqual({ state: a, effects: [] });
     expect(valid(run(a, { kind: "idle", state: "locked", at: T0 + 99 * MIN }, T0 + MIN)).attentionSince).toBe(T0 + MIN);
   });
-  it("ignored on ON_BREAK, on PAUSED without awaitingContinue, and with no session", () => {
+  it("ON_BREAK and PAUSED record the raw signal but write no segment and never auto-pause", () => {
+    // Day 10 (ATTENTION_SPEC §4): a paused or on-break session records NOTHING —
+    // no segment, no auto-pause — but the two raw signals are facts about the device,
+    // so they are kept up to date and `attention` re-derives from them.
     const b = onBreak();
-    expect(run(b, { kind: "idle", state: "locked", at: T0 + 11 * MIN }, T0 + 11 * MIN)).toEqual({
-      state: b,
-      effects: [],
-    });
+    const r = run(b, { kind: "idle", state: "locked", at: T0 + 11 * MIN }, T0 + 11 * MIN);
+    const st = valid(r);
+    expect([st.attention, st.idleState]).toEqual(["LOCKED", "locked"]);
+    expect(st.session.state).toBe("ON_BREAK");
+    expect(r.effects.map((e) => e.type)).toEqual(["PublishSnapshot"]);
     const p = paused();
     expect(run(p, { kind: "idle", state: "active", at: T0 + 11 * MIN }, T0 + 11 * MIN)).toEqual({
       state: p,
@@ -554,9 +558,18 @@ describe("row: ACTIVE + Tick / IdleChanged with LOCKED ≥ 10 min or IDLE ≥ 30
     const idle = valid(run(started(), { kind: "idle", state: "idle", at: T0 + 5 * MIN }, T0 + 5 * MIN));
     expect(valid(run(idle, { kind: "tick" }, T0 + 34 * MIN)).session.state).toBe("ACTIVE");
     expect(valid(run(idle, { kind: "tick" }, T0 + 35 * MIN)).session.state).toBe("PAUSED");
-    // A later IdleChanged (locked) re-times attention instead.
-    const relocked = run(idle, { kind: "idle", state: "locked", at: T0 + 36 * MIN }, T0 + 36 * MIN);
-    expect(valid(relocked).session.state).toBe("ACTIVE");
+    // D-036 M2: locking an already-idle screen does NOT restart the clock. The absence
+    // run began at T0+5, so a lock at T0+26 is already 21 min of absence and the
+    // 10-minute LOCKED rule is met at once. Before v1.7 this read `attentionSince`,
+    // which the lock had just moved, and the pause slid to T0+36 — ten minutes of
+    // established absence banked as session time.
+    const idleOnly = valid(run(started(), { kind: "idle", state: "idle", at: T0 + 5 * MIN }, T0 + 5 * MIN));
+    const relocked = run(idleOnly, { kind: "idle", state: "locked", at: T0 + 26 * MIN }, T0 + 26 * MIN);
+    const st = valid(relocked);
+    expect(st.session.state).toBe("PAUSED");
+    expect(st.session.pauses).toEqual([{ from: T0 + 5 * MIN, kind: "auto_absent" }]);
+    expect(st.attentionSince).toBe(T0 + 26 * MIN);
+    expect(st.absentSince).toBe(T0 + 5 * MIN);
   });
   it("an absence longer than 4 h ends the session as stale_pause right away", () => {
     const locked = valid(

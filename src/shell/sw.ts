@@ -9,8 +9,9 @@
  * storage_error and the next input retries initialisation.
  */
 import { systemClock } from "../core/clock";
+import { defaultPreferences } from "../core/storage/defaults";
 import type { SessionInput } from "../core/session";
-import { chromeEffectPorts } from "./adapters/chrome";
+import { chromeEffectPorts, chromeSignals, setDetectionInterval } from "./adapters/chrome";
 import { supportsPersistAcrossSessions } from "./adapters/chromeVersion";
 import { chromeTabs, chromeWindowsPort } from "./adapters/tabs";
 import { createBoot, writeBootMarker } from "./boot";
@@ -20,6 +21,7 @@ import type { DeletePorts } from "./engine/ports";
 import { kvSnapshotPort } from "./engine/snapshotPort";
 import { harden, isHardened, type HardeningApi } from "./hardening";
 import { createRouter, type Reply } from "./messaging/router";
+import { createAttention } from "./observation/attention";
 import { createContextCache, withPrefsInvalidation } from "./observation/context";
 import { createGate } from "./observation/gate";
 import { createHandlers } from "./observation/listeners";
@@ -58,15 +60,6 @@ const recordDiag = (code: string): void => {
     .catch(() => undefined);
 };
 
-/** idle.setDetectionInterval accepts 15 s or more; prefs already enforce 15–1800. */
-function setIdleInterval(seconds: number): void {
-  try {
-    chrome.idle.setDetectionInterval(seconds);
-  } catch {
-    // Not fatal: the default (60 s) stays in effect.
-  }
-}
-
 // Review F2: a per-evaluation boot marker (no user data).
 void writeBootMarker(chromeSessionArea(), systemClock.now()).catch(() => undefined);
 
@@ -84,10 +77,13 @@ addEventListener("unhandledrejection", () => {
  * delete epoch; the engine's `onState` hook keeps it in step afterwards.
  */
 const gate = createGate({
-  hasActiveSession: async () => {
+  readSession: async () => {
     const engine = await boot.engine();
     const read = await engine.run((repos) => repos.active.get());
-    return "state" in read && read.state.session.state === "ACTIVE";
+    if (!("state" in read)) return { recording: false, present: false };
+    const state = read.state.session.state;
+    // M3: observation needs ACTIVE; attention needs only that a session exists.
+    return { recording: state === "ACTIVE", present: state !== "ENDING" };
   },
 });
 
@@ -107,9 +103,11 @@ const boot = createBoot({
       now: () => systemClock.now(),
     });
     try {
-      setIdleInterval((await opened.repos.prefs.get()).prefs.idleThresholdSec);
+      // FR-M3 / V5: re-applied on every SW evaluation (it isn't observable, so it is
+      // simply re-set), clamped to Chrome's 15 s minimum.
+      setDetectionInterval((await opened.repos.prefs.get()).prefs.idleThresholdSec);
     } catch {
-      setIdleInterval(300);
+      setDetectionInterval(defaultPreferences().idleThresholdSec);
     }
     return opened;
   },
@@ -118,15 +116,20 @@ const boot = createBoot({
     return createEngine({
       repos: withPrefsInvalidation(result.repos, () => observeCache.invalidate()),
       ports: effectPorts,
+      signals: chromeSignals,
       clock: systemClock,
       newId: () => crypto.randomUUID(),
       notices: result.notices,
       safeMode: result.mode === "safe",
       onState: (state) => {
         const active = state !== null && state.session.state === "ACTIVE";
-        gate.set(active);
+        const present = state !== null && state.session.state !== "ENDING";
+        gate.set({ recording: active, present });
         if (!active) {
           resolver.clearAll();
+          // The tracker keeps its memory while the session is merely paused: the raw
+          // signals stay current (M3), and only the end of the session forgets them.
+          if (!present) attention.reset();
           wasActive = false;
           return;
         }
@@ -171,7 +174,14 @@ const resolver = createResolver({
   diag: recordDiag,
 });
 
-const handlers = createHandlers({ gate, resolver, windowIdNone: chrome.windows.WINDOW_ID_NONE });
+/** The 2 s unfocus debounce (ATTENTION_SPEC §3.1); a regain is immediate. */
+const attention = createAttention({
+  submit: (input) => submit(input),
+  now: () => systemClock.now(),
+  diag: recordDiag,
+});
+
+const handlers = createHandlers({ gate, resolver, attention, windowIdNone: chrome.windows.WINDOW_ID_NONE });
 
 // Start initialising now; failures are retried by the next input.
 void boot.engine().catch(() => undefined);
@@ -234,9 +244,10 @@ const router = createRouter({
         // Step 1, inside the queue (review M4): nothing may be observed from here on
         // until a new session starts.
         closeObservation: () => {
-          gate.set(false);
+          gate.set({ recording: false, present: false });
           wasActive = false;
           resolver.clearAll();
+          attention.reset();
           observeCache.invalidate();
         },
       },

@@ -1,5 +1,13 @@
 /** Session state machine (ARCHITECTURE §5.1, §5.1.1): pure reducer, time math, snapshot, summary. */
 export { reduceSession, ALARM_SLACK_MS, START_REPEAT_WINDOW_MS } from "./reducer";
+export {
+  DEFAULT_SIGNALS,
+  deriveAttention,
+  detectionIntervalSec,
+  MIN_DETECTION_INTERVAL_SEC,
+  withSignals,
+} from "./attention";
+export type { AttentionSignals } from "./attention";
 export { buildSnapshot, snapshotKey } from "./snapshot";
 export type { Notice, NoticeCode, SnapshotSession, UiSnapshot } from "./snapshot";
 export { buildSessionRecord } from "./summary";

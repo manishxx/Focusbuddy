@@ -53,6 +53,9 @@ export type SessionState = "ACTIVE" | "PAUSED" | "ON_BREAK" | "ENDING";
 
 export type Attention = "ACTIVE_INPUT" | "IDLE" | "LOCKED" | "BROWSER_UNFOCUSED";
 
+/** `chrome.idle` states (DATA_MODEL v1.6 `ActiveState.idleState`). */
+export type IdleStateName = "active" | "idle" | "locked";
+
 export type PauseKind = "pause" | "break" | "auto_absent";
 
 export type DriftPhase = "ON_TASK" | "DRIFT_PENDING" | "DRIFTED" | "RECOVERING";
@@ -96,9 +99,26 @@ export type ActiveState = {
   schemaVersion: 1;
   session: ActiveSession;
   lastSeenAt: number;
+  /**
+   * v1.6 (D-034): **derived** from `idleState` and `browserFocused` by severity
+   * (locked > idle > unfocused > active). `src/core/session/attention.ts` is the only
+   * place that computes it, and `validateActiveState` rejects a record where the
+   * stored value disagrees with the two raw signals.
+   */
   attention: Attention;
   /** v1.3: when `attention` last changed (auto-pause timing). */
   attentionSince: number;
+  /** v1.6: last value from `chrome.idle` (raw signal). */
+  idleState: IdleStateName;
+  /** v1.6: last debounced `windows.onFocusChanged` value (raw signal, ATTENTION_SPEC §3.1). */
+  browserFocused: boolean;
+  /**
+   * v1.7 (D-036): the first moment of the current continuous `IDLE`-or-`LOCKED` run —
+   * the absence clock the auto-pause reads. Absent whenever `attention` is
+   * `ACTIVE_INPUT` or `BROWSER_UNFOCUSED`. `attentionSince` is a flapping optimisation
+   * and moves whenever the derived value changes, which is a different quantity.
+   */
+  absentSince?: number;
   /** v1.3 (D-022): time the browser was closed during this session (counts as session time; summary awayMin). */
   awayMs: number;
   /** v1.3: attempt time per notification (no replay after restart). */
