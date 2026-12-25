@@ -5,7 +5,14 @@
  */
 import { detectionIntervalSec } from "../../core/session";
 import type { IdleStateName } from "../../core/types";
-import type { ActionPort, AlarmsPort, EffectPorts, NotificationsPort, SignalsPort } from "../engine/ports";
+import type {
+  ActionPort,
+  AlarmsPort,
+  EffectPorts,
+  NotificationsPort,
+  SignalsPort,
+  TabTitlePort,
+} from "../engine/ports";
 import { kvSnapshotPort } from "../engine/snapshotPort";
 import { chromeSessionArea } from "../storage/kv";
 
@@ -69,6 +76,23 @@ export const chromeSignals: SignalsPort = {
   },
 };
 
+/**
+ * `chrome.tabs.get` for the recovery acknowledgement (FR-R1). A closed tab rejects, and
+ * a rejection is "the tab has gone away": the caller falls through to the objective.
+ * The url and title stay in memory for the length of one notification (D-015).
+ */
+export const chromeTabTitle: TabTitlePort = {
+  read: async (tabId) => {
+    const tab = await chrome.tabs.get(tabId);
+    return {
+      ...(tab.url !== undefined && { url: tab.url }),
+      ...(tab.title !== undefined && { title: tab.title }),
+      windowId: tab.windowId,
+      incognito: tab.incognito,
+    };
+  },
+};
+
 /** `idle.setDetectionInterval` accepts 15 s or more (FR-M3); prefs already enforce 15–1800. */
 export function setDetectionInterval(seconds: number): void {
   try {
@@ -84,5 +108,6 @@ export function chromeEffectPorts(options: { persistAcrossSessions: boolean }): 
     notifications: chromeNotifications,
     action: chromeAction,
     snapshot: kvSnapshotPort(chromeSessionArea()),
+    tabs: chromeTabTitle,
   };
 }

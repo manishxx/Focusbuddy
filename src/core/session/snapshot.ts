@@ -1,10 +1,34 @@
 /**
- * UiSnapshot builder (API_CONTRACTS §6). Day 07 has no drift, interventions,
- * recovery or context label yet: status is "on_task" and those fields are omitted.
+ * UiSnapshot builder (API_CONTRACTS §6). `status` follows the drift phase from Day 12
+ * (DRIFT_SPEC §1.1); interventions and the context label are still omitted.
  * The snapshot never carries titles or URLs.
  */
 import type { ActiveState, Attention, Mode } from "../types";
 import { endsAt, openPause } from "./time";
+
+export type SnapshotStatus = "on_task" | "unsure" | "drift_pending" | "drifted" | "recovering" | "excluded";
+
+/**
+ * The panel's status line (UX_GUIDELINES §2, `status.*` in the message bank). The
+ * drift phase comes first because it is a property of the session rather than of the
+ * tab in front, and because until the policy engine exists (Day 15) the panel and the
+ * badge are the *only* visible consequence of DRIFTED (DRIFT_SPEC §1.1).
+ */
+export function statusOf(state: ActiveState): SnapshotStatus {
+  switch (state.drift.phase) {
+    case "DRIFT_PENDING":
+      return "drift_pending";
+    case "DRIFTED":
+      return "drifted";
+    case "RECOVERING":
+      return "recovering";
+    default:
+      break;
+  }
+  if (state.current?.class === "EXCLUDED") return "excluded";
+  if (state.current?.class === "UNCERTAIN") return "unsure";
+  return "on_task";
+}
 
 export type NoticeCode =
   | "notifications_unavailable"
@@ -30,7 +54,7 @@ export type SnapshotSession = {
   breakEndsAt?: number;
   mode: Mode;
   attention: Attention;
-  status: "on_task" | "unsure" | "drift_pending" | "drifted" | "recovering" | "excluded";
+  status: SnapshotStatus;
   mutedUntil?: number;
 };
 
@@ -71,7 +95,7 @@ export function buildSnapshot(
     endsAt: endsAt(s, at),
     mode: s.mode,
     attention: state.attention,
-    status: "on_task",
+    status: statusOf(state),
     ...(s.awaySince !== undefined && { awaySince: s.awaySince }),
     ...(s.nextStep !== undefined && { nextStep: s.nextStep }),
     ...(s.state === "PAUSED" && open !== undefined && { pausedAt: open.from }),

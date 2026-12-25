@@ -488,6 +488,24 @@ describe("D-035: a pause closes the open segment", () => {
     }
   });
 
+  it("an observation queued before a pause cannot open a row inside it (review minor)", () => {
+    // The floor on an observation's time is the latest of the session's start, the open
+    // row's start, the last RELEVANT sighting and the end of the last pause. A context
+    // change that was queued before a pause and delivered after the resume carries its
+    // own old timestamp; without the last two terms it opened a row back inside the
+    // pause, which is exactly what D-036 C2 forbids.
+    const open = withOpenSegment(); // a row since T0 + 1 min, lastRelevant at T0 + 1 min
+    const paused = valid(run(open, cmd("session.pause"), T0 + 5 * MIN));
+    const back = valid(run(paused, cmd("session.resume"), T0 + 20 * MIN));
+    const r = run(back, obs({ at: T0 + 2 * MIN, tabId: 9 }), T0 + 21 * MIN);
+    const rows = appended(r.effects);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.start).toBe(T0 + 20 * MIN); // the resume, not the stale timestamp
+    const pause = valid(r).session.pauses.at(-1);
+    expect(rows[0]?.start).toBeGreaterThanOrEqual(pause?.to ?? 0);
+    expect(valid(r).lastRelevant?.at).toBe(T0 + 20 * MIN);
+  });
+
   it("the close is at the pause's own start, never before the segment opened", () => {
     const open = withOpenSegment();
     const r = run(open, cmd("session.pause"), T0 + 5 * MIN);

@@ -15,6 +15,14 @@ import { SEGMENT_CAP } from "../storage/limits";
 import { HOSTLESS_REASONS } from "../storage/validate";
 import type { ActiveSession, ActiveState, EndReason, Notified, Segment } from "../types";
 import { type AttentionSignals, DEFAULT_SIGNALS, deriveAttention, isAbsent, withSignals } from "./attention";
+import {
+  closeDrift,
+  type DriftContext,
+  type DriftResult,
+  type DriftThresholds,
+  evaluateDrift,
+  onTaskDrift,
+} from "./drift";
 import { parseEmpty, parseMinutes, parseNote, parseStartPayload } from "./draft";
 import { alarmsFor, clearAllAlarms, notificationIds, presentation } from "./present";
 import {
@@ -78,7 +86,57 @@ function omitNotified(n: Notified, ...keys: (keyof Notified)[]): Notified {
   return out;
 }
 
-const onTask = (at: number): ActiveState["drift"] => ({ phase: "ON_TASK", since: at, accumulatedMs: 0 });
+const onTask = onTaskDrift;
+
+// ---- drift (DRIFT_SPEC §2, §3; the evaluator itself is ./drift.ts) ----
+
+const thresholds = (ctx: Ctx): DriftThresholds => ({
+  driftMs: ctx.driftThresholdSec * 1_000,
+  recoveryMs: ctx.recoveryThresholdSec * 1_000,
+});
+
+/**
+ * The context the accumulator is leaving: the open segment's class and reason with
+ * the state's attention. Both are already on the state and neither is re-derived
+ * from anything else (DRIFT_SPEC §2).
+ */
+function driftContext(st: ActiveState, attention = st.attention): DriftContext {
+  const c = st.current;
+  return c === undefined ? undefined : { class: c.class, reason: c.reason, attention };
+}
+
+/**
+ * Applies one drift result: the phase, the two optional counters (§5) and the
+ * recovery effect (§4). `announce: false` suppresses only the effect — the counter
+ * still moves — which is what the session-end path needs: ENDING clears every
+ * notification it has just shown, and the summary is the acknowledgement there.
+ */
+function withDrift(st: ActiveState, r: DriftResult, announce = true): { state: ActiveState; effects: Effect[] } {
+  // Identity is preserved when the evaluation moved nothing, so "a tick that changes
+  // nothing writes nothing" stays testable as `r.state === st`, not just as equal JSON.
+  if (r.drift === st.drift && r.opened === 0 && !r.recovered) return { state: st, effects: [] };
+  const state: ActiveState = {
+    ...st,
+    drift: r.drift,
+    ...(r.opened > 0 && { driftEpisodes: (st.driftEpisodes ?? 0) + r.opened }),
+    ...(r.recovered && { recoveries: (st.recoveries ?? 0) + 1 }),
+  };
+  const effects: Effect[] =
+    announce && r.recovered && r.episodeId !== undefined
+      ? [{ type: "ShowRecovery", sessionId: st.session.id, episodeId: r.episodeId }]
+      : [];
+  return { state, effects };
+}
+
+/** Pause, break, resume and session end: settle, then close the episode (§3). */
+function closeEpisode(
+  st: ActiveState,
+  at: number,
+  ctx: Ctx,
+  announce = true,
+): { state: ActiveState; effects: Effect[] } {
+  return withDrift(st, closeDrift(st.drift, driftContext(st), at, thresholds(ctx), ctx.newId), announce);
+}
 
 function closeOpen(pauses: ActiveSession["pauses"], to: number): ActiveSession["pauses"] {
   return pauses.map((p) => (p.to === undefined ? { ...p, to: Math.max(p.from, to) } : p));
@@ -91,40 +149,78 @@ function show(st: ActiveState | null, ctx: Ctx): Effect[] {
 
 // ---- ENDING (§5.1.1 last row) ----
 
-function endingEffects(st: ActiveState): Effect[] {
+function endingEffects(st: ActiveState, closeFx: readonly Effect[] = []): Effect[] {
   const s = st.session;
   const ending = s.ending ?? { endReason: "user_stop", endedAt: st.lastSeenAt };
   const ids = notificationIds(s.id);
   return [
+    // DRIFT_SPEC §6: the open segment is closed at `endedAt` **before** the summary
+    // reads the segments, or the final stretch of every session — what the user was
+    // doing when the timer went off — is missing from its own summary. Effects run in
+    // order, so the close is applied first.
+    ...closeFx,
     { type: "BuildSummaryAndPurgeRaw", sessionId: s.id, endReason: ending.endReason, endedAt: ending.endedAt },
     ...clearAllAlarms(),
     { type: "ClearNotification", id: ids.start },
     { type: "ClearNotification", id: ids.continue },
     { type: "ClearNotification", id: ids.break },
+    { type: "ClearNotification", id: ids.recovery },
     ...presentation(null, st.lastSeenAt, false),
     { type: "PublishSnapshot" },
   ];
 }
 
 /** Persists ENDING first (the engine writes state before effects), then summary + cleanup. */
-function toEnding(st: ActiveState, reason: EndReason, endedAt: number, ctx: Ctx): ReduceResult {
+function toEnding(
+  st: ActiveState,
+  reason: EndReason,
+  endedAt: number,
+  ctx: Ctx,
+  /**
+   * The last moment the browser was known to be running, passed only by the caller
+   * that knows it was not (`expired_while_closed`). D-036 C2: that end time falls
+   * *inside* the browser-closed gap, so closing the open row — or charging the
+   * accumulator — at it would credit time with Chrome shut to whatever host was last
+   * open. Every other path leaves it out: `lastSeenAt` is routinely up to a minute old
+   * during an ordinary session, and using it there would lose the final stretch §6
+   * exists to keep.
+   */
+  browserRunningUntil?: number,
+): ReduceResult {
   const s = st.session;
   const at = Math.max(endedAt, s.startedAt);
+  // Settle the accumulator at the transition's own time and close the episode (§3).
+  // The recovery effect is suppressed: ENDING clears every fb.* notification in the
+  // same input, so showing one here would be a flash and a race. The `recoveries`
+  // counter still moves, and that is what the summary reads.
+  const closeAt = browserRunningUntil === undefined ? at : Math.min(at, Math.max(browserRunningUntil, s.startedAt));
+  const settled = closeEpisode(st, closeAt, ctx, false);
+  // §6: the final open segment is closed at `endedAt`, the way the pause routes do it.
+  const closed = closeCurrent(settled.state, closeAt);
   const session: ActiveSession = {
     ...s,
     state: "ENDING",
     pauses: closeOpen(s.pauses, at),
     ending: { endReason: reason, endedAt: at },
   };
-  const next: ActiveState = { ...st, session, lastSeenAt: ctx.at };
-  return ok(next, endingEffects(next));
+  const next: ActiveState = { ...closed.state, session, lastSeenAt: ctx.at };
+  // `settled.effects` is carried, and is empty by construction: the settle above runs
+  // with `announce: false`, so a recovery that completes exactly as the session ends
+  // moves the counter and shows nothing. Carrying it anyway keeps the suppression a
+  // decision this function makes rather than one it happens to get away with.
+  return ok(next, [...settled.effects, ...endingEffects(next, closed.effects)]);
 }
 
 /** "Any input with remainingMs = 0" (ACTIVE) and "any input with an open pause > 4 h" (PAUSED, ON_BREAK). */
 function autoEnd(st: ActiveState, ctx: Ctx, expiredReason: EndReason = "time_up"): ReduceResult | null {
   const s = st.session;
   if (s.state === "ACTIVE" && remainingMs(s, ctx.at) === 0) {
-    return toEnding(st, expiredReason, naturalEndAt(s, ctx.at), ctx);
+    // `expired_while_closed` is the startup path's reason, and that path is the only
+    // one that knows the browser was shut: there the boundary for the segment close
+    // and for the accumulator is `lastSeenAt`, and `endedAt` everywhere else.
+    return expiredReason === "expired_while_closed"
+      ? toEnding(st, expiredReason, naturalEndAt(s, ctx.at), ctx, st.lastSeenAt)
+      : toEnding(st, expiredReason, naturalEndAt(s, ctx.at), ctx);
   }
   if (s.state === "PAUSED" || s.state === "ON_BREAK") {
     // D-022: a break open for more than 4 h is stale too.
@@ -143,14 +239,19 @@ function backToActive(st: ActiveState, ctx: Ctx, extra: Effect[]): ActiveState {
   // the browser has focus: BOTH raw signals restart at "present" and attention derives
   // to ACTIVE_INPUT (D-022 "resuming resets attention"). A stale IDLE/LOCKED from
   // before the pause therefore can't auto-pause again at the next tick.
+  // Resume is an evaluation path like any other (DRIFT_SPEC §3): settle at the
+  // transition's own time, then close the episode. A paused session has no open
+  // context, so nothing can accumulate here; routing it through the one evaluator is
+  // what keeps "every path goes through one function" true rather than nearly true.
+  const settled = closeEpisode(st, ctx.at, ctx);
+  extra.push(...settled.effects);
   const next: ActiveState = {
-    ...st,
+    ...settled.state,
     session: { ...s, state: "ACTIVE", pauses: closeOpen(s.pauses, ctx.at) },
     lastSeenAt: ctx.at,
     ...DEFAULT_SIGNALS,
     attention: deriveAttention(DEFAULT_SIGNALS),
     attentionSince: ctx.at,
-    drift: onTask(ctx.at),
   };
   // ACTIVE_INPUT ends any absence run (v1.7).
   delete next.absentSince;
@@ -204,16 +305,23 @@ function toPaused(st: ActiveState, ctx: Ctx, from: number, kind: "pause" | "auto
     pauses: [...s.pauses, { from, kind }],
     ...(kind === "auto_absent" && { awaitingContinue: true, awaySince: from }),
   };
-  const closed = closeCurrent(st, from);
+  // §3: settle at the pause's own time, never at `now`, then close the episode.
+  // Review M2: `announce: false`. A pause is either the user leaving deliberately or an
+  // absence auto-pause whose `from` is already minutes old; in both cases a "welcome
+  // back" is addressed to nobody. The episode is still closed and still counted.
+  const settled = closeEpisode(st, from, ctx, false);
+  const closed = closeCurrent(settled.state, from);
   const next: ActiveState = {
     ...closed.state,
     session,
     lastSeenAt: ctx.at,
-    drift: onTask(ctx.at),
     notified: kind === "auto_absent" ? omitNotified(st.notified, "continuePrompt") : st.notified,
   };
   return ok(next, [
+    ...settled.effects,
     ...closed.effects,
+    // An acknowledgement from before the pause is stale the moment the session pauses.
+    { type: "ClearNotification", id: notificationIds(s.id).recovery },
     { type: "ClearAlarm", name: "fb.tick" },
     { type: "ClearAlarm", name: "fb.sessionEnd" },
     { type: "ScheduleAlarm", name: "fb.stalePause", when: from + STALE_PAUSE_MS },
@@ -427,16 +535,23 @@ function breakStart(st: ActiveState | null, minutes: number, ctx: Ctx): ReduceRe
   if (s.state !== "ACTIVE") return fail(st, "invalid_state");
   // BR-2: the break can't outlast the session (its clock is stopped during the break).
   const breakEndsAt = Math.min(ctx.at + minutes * MINUTE_MS, ctx.at + remainingMs(s, ctx.at));
-  const closed = closeCurrent(st, ctx.at);
+  // `announce: false` for the same reason as the pause route (review M2): a break is a
+  // pause the user asked for, and greeting them as they leave is the bug, not the fix.
+  // The review named the cleared notification for this route and `announce: false` for
+  // the pause one; both belong on both, because the alternative orderings either flash
+  // the notification or show it to someone who has just stepped away. Flagged as mine.
+  const settled = closeEpisode(st, ctx.at, ctx, false);
+  const closed = closeCurrent(settled.state, ctx.at);
   const next: ActiveState = {
     ...closed.state,
     session: { ...s, state: "ON_BREAK", pauses: [...s.pauses, { from: ctx.at, kind: "break" }], breakEndsAt },
     lastSeenAt: ctx.at,
-    drift: onTask(ctx.at),
     notified: omitNotified(st.notified, "breakOver", "breakRepeat"),
   };
   return ok(next, [
+    ...settled.effects,
     ...closed.effects,
+    { type: "ClearNotification", id: notificationIds(s.id).recovery },
     { type: "ScheduleAlarm", name: "fb.breakEnd", when: breakEndsAt },
     { type: "ScheduleAlarm", name: "fb.stalePause", when: ctx.at + STALE_PAUSE_MS },
     { type: "ClearAlarm", name: "fb.tick" },
@@ -518,9 +633,15 @@ function tick(st: ActiveState | null, ctx: Ctx): ReduceResult {
   const auto = autoEnd(st, ctx) ?? maybeAutoPause(st, ctx);
   if (auto !== null) return auto;
   if (st.session.state !== "ACTIVE") return ok(st, [{ type: "ClearAlarm", name: "fb.tick" }]);
+  // DRIFT_SPEC §3: a threshold is crossed by a tick as often as by an observation, so
+  // the tick re-evaluates with the context unchanged — the same function, the same
+  // arguments on both sides. `evaluateDrift` keeps the state byte-identical when
+  // nothing moved, so "a tick that changes nothing writes nothing" still holds.
+  const here = driftContext(st);
+  const d = withDrift(st, evaluateDrift(st.drift, here, here, ctx.at, thresholds(ctx), ctx.newId));
   // Nothing changed: no write, except a periodic lastSeenAt refresh (reconciliation needs it).
-  const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...st, lastSeenAt: ctx.at } : st;
-  return ok(next, presentation(next, ctx.at, ctx.privateNotifications));
+  const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...d.state, lastSeenAt: ctx.at } : d.state;
+  return ok(next, [...d.effects, ...presentation(next, ctx.at, ctx.privateNotifications)]);
 }
 
 /** The input is untrusted at runtime, whatever its declared type says. */
@@ -588,10 +709,33 @@ function signalChange(st: ActiveState, patch: Partial<AttentionSignals>, at: num
   const moved = applied.changed
     ? attentionSegment(st, applied.state, at, ctx)
     : { state: applied.state, effects: [] as Effect[] };
-  const next: ActiveState = { ...moved.state, lastSeenAt: ctx.at };
+  // An attention change is an evaluation (DRIFT_SPEC §2): the interval that is ending
+  // is charged by the **old** attention, and the context that begins carries the new
+  // one. Suspended attention pauses both the drift and the recovery accumulator
+  // (D-006, D-044), so walking away mid-recovery announces nothing.
+  const d = withDrift(
+    moved.state,
+    evaluateDrift(
+      st.drift,
+      driftContext(st),
+      driftContext(st, applied.state.attention),
+      Math.min(at, ctx.at),
+      thresholds(ctx),
+      ctx.newId,
+    ),
+    // Review M2: the interval is charged honestly either way, but the *acknowledgement*
+    // is for a person who is here. `at` is back-dated to the start of the idle run
+    // (ATTENTION_SPEC), so a recovery can complete at a moment nine minutes old and be
+    // "announced" to an empty chair — or worse, be waiting on screen as a greeting when
+    // they come back to a session that has since auto-paused. Suppressed, not deferred:
+    // the counter still moves, and Day 13's summary is where the episode is accounted for.
+    !isAbsent(applied.state.attention),
+  );
+  const next: ActiveState = { ...d.state, lastSeenAt: ctx.at };
+  const fx = [...moved.effects, ...d.effects];
   const paused = st.session.state === "ACTIVE" ? maybeAutoPause(next, ctx) : null;
-  if (paused !== null) return { ...paused, effects: [...moved.effects, ...paused.effects] };
-  return ok(next, [...moved.effects, { type: "PublishSnapshot" }]);
+  if (paused !== null) return { ...paused, effects: [...fx, ...paused.effects] };
+  return ok(next, [...fx, { type: "PublishSnapshot" }]);
 }
 
 /** The event's own time, never before the session (or the last change) and never after now. */
@@ -707,7 +851,13 @@ function startupInner(st: ActiveState | null, input: StartupInput, ctx: Ctx): Re
       .map((id) => ({ type: "ClearNotification", id }));
     return ok(null, [...clearAllAlarms(), ...leftovers, ...show(null, ctx)]);
   }
-  if (st.session.state === "ENDING") return ok(st, endingEffects(st));
+  if (st.session.state === "ENDING") {
+    // §6 again, for the crash-recovery retry: `toEnding` already cleared `current`, so
+    // this is a no-op for anything this build wrote. A record written by an earlier
+    // build still holds its open row, and the summary is about to read the segments.
+    const endedAt = st.session.ending?.endedAt ?? st.lastSeenAt;
+    return ok(st, endingEffects(st, closeCurrent(st, endedAt).effects));
+  }
   const s = st.session;
   const gap = ctx.at - st.lastSeenAt;
   // D-023 (review F4): with attention IDLE/LOCKED the gap is not added to awayMs; the
@@ -756,6 +906,11 @@ function startupInner(st: ActiveState | null, input: StartupInput, ctx: Ctx): Re
   const withAway: ActiveState = {
     ...closedAway.state,
     awayMs: st.awayMs + gap,
+    // The open context did not survive the gap (it was just closed) and absence is
+    // never distraction (D-006), so the accumulator starts again rather than being
+    // charged for time with the browser shut. Startup is the one evaluation path that
+    // settles nothing: there is no context to charge the interval to.
+    drift: onTask(ctx.at),
     lastSeenAt: ctx.at,
     ...DEFAULT_SIGNALS,
     attention: deriveAttention(DEFAULT_SIGNALS),
@@ -852,9 +1007,36 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
   // obs.at comes from the shell's clock; never move time backwards or past now.
   // m9: the floor is applied **last**, so a clock that reports a `now` earlier than the
   // open segment's start can never open the next segment before the previous one closed.
-  const floor = Math.max(s.startedAt, st.current?.since ?? s.startedAt);
+  // Review minor: the floor is the latest moment this observation can honestly belong
+  // after — the session's start, the open segment's start, the last RELEVANT sighting
+  // and the end of the last pause. Without the last two, a context change that was
+  // queued before a pause could be timestamped inside it, and `lastRelevant.at` could
+  // run backwards; neither is reachable through the live resolver today, which is why
+  // this is robustness rather than a fix.
+  const lastPauseEnd = s.pauses.reduce((m, p) => (p.to !== undefined && p.to > m ? p.to : m), s.startedAt);
+  const floor = Math.max(
+    s.startedAt,
+    st.current?.since ?? s.startedAt,
+    st.lastRelevant?.at ?? s.startedAt,
+    lastPauseEnd,
+  );
   const at = Math.max(floor, Number.isFinite(obs.at) ? Math.min(ctx.at, Math.max(obs.at, floor)) : ctx.at);
 
+  // DRIFT_SPEC §2: settle the interval that is ending against the context being left,
+  // then apply the one being entered — before any segment bookkeeping, because the
+  // decision is about time, not about rows. Every branch below builds on `base`.
+  const d = withDrift(
+    st,
+    evaluateDrift(
+      st.drift,
+      driftContext(st),
+      { class: cls, reason, attention: st.attention },
+      at,
+      thresholds(ctx),
+      ctx.newId,
+    ),
+  );
+  const base = d.state;
   const open = st.current;
   if (
     open !== undefined &&
@@ -867,8 +1049,8 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
     // most once a minute — which is what makes an SW restart cost no spurious segment.
     // `reason` is part of the comparison (D-031), so a placeholder title becoming the
     // real one is a NEW segment and no stored segment keeps a stale reason.
-    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...st, lastSeenAt: ctx.at } : st;
-    return ok(next, []);
+    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...base, lastSeenAt: ctx.at } : base;
+    return ok(next, d.effects);
   }
 
   // At the cap the open row IS the row the repository will keep extending, and nothing
@@ -879,11 +1061,11 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
   // attribution past 5,000 context changes is given up; the session's total is not.
   const cap = ctx.segmentCap ?? SEGMENT_CAP;
   if (open !== undefined && open.segmentSeq >= cap - 1) {
-    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...st, lastSeenAt: ctx.at } : st;
-    return ok(next, []);
+    const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...base, lastSeenAt: ctx.at } : base;
+    return ok(next, d.effects);
   }
 
-  const effects: Effect[] = [];
+  const effects: Effect[] = [...d.effects];
   // Close the open segment. Its row exists already (it was appended when it opened), so
   // only `end` is new: `append` never overwrites a row, so closing is its own effect.
   if (open !== undefined) {
@@ -908,7 +1090,7 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
 
   const relevant = cls === "RELEVANT" && !obs.flags.ephemeral && host !== undefined;
   const next: ActiveState = {
-    ...st,
+    ...base,
     lastSeenAt: ctx.at,
     // At the cap the repository extends the last row instead of inserting, so `segSeq`
     // stops there (D-032 / review C1): `current.segmentSeq` must keep naming the row the

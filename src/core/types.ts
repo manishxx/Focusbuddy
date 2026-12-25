@@ -142,6 +142,20 @@ export type ActiveState = {
     since: number;
   };
   drift: { phase: DriftPhase; since: number; accumulatedMs: number; episodeId?: string };
+  /**
+   * v1.8 (D-044, DRIFT_SPEC §5): drift episodes opened and recoveries completed in
+   * this session. **Optional, absent read as 0**, so an `ActiveState` written by the
+   * Day 11 build stays valid: there is no required field to migrate and no live
+   * session to destroy (D-036's M4 answered in the design).
+   *
+   * They are counters rather than values derived from the records, because the
+   * segments they would be derived from are purged when the summary is committed, and
+   * an episode is not a property of any one segment. They live at the top level, not
+   * inside `drift`, because every pause, break and resume replaces the whole `drift`
+   * object with a fresh ON_TASK one.
+   */
+  driftEpisodes?: number;
+  recoveries?: number;
   lastRelevant?: { tabId: number; host: string; at: number };
   policy: {
     level: 0 | 1 | 2 | 3;

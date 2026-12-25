@@ -108,6 +108,17 @@ export type ReduceContext = {
   now: number;
   privateNotifications: boolean;
   defaultMode: Mode;
+  /**
+   * The drift thresholds from preferences (DRIFT_SPEC §3): `driftThresholdSec`
+   * (60–600, default 90) and `recoveryThresholdSec` (10–120, default 20). They are
+   * read per evaluation, like every other preference the reducer uses, so a change
+   * takes effect at the next event without touching the stored session.
+   *
+   * DRIFT_SPEC calls the second one `recoverySec`; the preference's real name is
+   * `recoveryThresholdSec` (DATA_MODEL §2), which is what both of these follow.
+   */
+  driftThresholdSec: number;
+  recoveryThresholdSec: number;
   /** Random id source; must match ^[A-Za-z0-9_-]{1,64}$ (DATA_MODEL §8.1). */
   newId: () => string;
   /**
@@ -151,6 +162,13 @@ export type Effect =
   | { type: "SetActionTitle"; key: MessageKey; vars: FxVars }
   | { type: "PublishSnapshot" }
   | { type: "BuildSummaryAndPurgeRaw"; sessionId: string; endReason: EndReason; endedAt: number }
+  /**
+   * RECOVERING → ON_TASK (DRIFT_SPEC §4, FR-R1, AC-07). It carries the session and
+   * the episode and **no text**: the shell assembles that in the order FR-R1 fixes —
+   * the next-step note, then the last RELEVANT tab's **live** title read with
+   * `tabs.get` at that moment and never stored (D-028), then the objective.
+   */
+  | { type: "ShowRecovery"; sessionId: string; episodeId: string }
   | { type: "AppendSegment"; segment: Segment }
   /**
    * Sets `end` on a segment that is already stored (D-031). `append` deliberately never

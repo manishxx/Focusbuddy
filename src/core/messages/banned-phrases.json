@@ -1,6 +1,6 @@
 {
-  "$comment": "v3 (Day 04 re-review). Case-insensitive regexes, tested against the raw string AND a normalised copy (invisible chars removed, letter-spacing and hyphen-spacing collapsed, digit-for-letter swaps undone, numeric placeholders filled with 12). Allow entries remove one exact substring from one key before testing; anything else in that string is still checked.",
-  "version": 3,
+  "$comment": "v4 (Day 12, D-045). v3 (Day 04 re-review). Case-insensitive regexes, tested against the raw string AND a normalised copy (invisible chars removed, letter-spacing and hyphen-spacing collapsed, digit-for-letter swaps undone, numeric placeholders filled with 12). Allow entries remove one exact substring from one key before testing; anything else in that string is still checked.",
+  "version": 5,
   "patterns": [
     {
       "re": "\\bfail(ed|ure|ing|s)?\\b",
@@ -117,6 +117,26 @@
     {
       "re": "\\bgive up\\b|\\bslip(ped|ping)\\b|\\bdo better\\b|\\btry harder\\b|\\bpull yourself\\b",
       "why": "judgement"
+    },
+    {
+      "re": "\\b(you )?(did|got|achieved|accomplished) nothing\\b|\\bnothing\\s+(?:was\\s+|is\\s+|were\\s+|has\\s+been\\s+|had\\s+been\\s+|got\\s+|gets\\s+)?(recorded|logged|tracked|happened|counted|captured|to\\s+(show|report))\\b|\\bno activity\\b|\\bnothing at all\\b|\\bnot a (single )?(minute|thing)\\b|\\bnothing to show for\\b",
+      "why": "tells the user they did nothing (D-045)"
+    },
+    {
+      "re": "\\b(0|zero)\\s*(min|mins|minutes?|hours?|time)?\\s*(?:was\\s+|is\\s+|were\\s+|of\\s+)?(focused|focus|on task|on-task|of focus|of work|recorded|logged|tracked)\\b|\\bno\\s*(min|mins|minutes?|time)\\s*(?:was\\s+|is\\s+|were\\s+)?(focused|on task|of focus|of work|recorded)\\b|\\bzero (focus|focused)\\b|\\bnothing (was |is )?(done|achieved)\\b",
+      "why": "reports an empty session as a failure (D-045)"
+    },
+    {
+      "re": "\\b(focused|focus time|on task|on-task|activity|recorded)\\b\\s*:?\\s*(?:is|was|were)?\\s*\\b(0|zero|none|no)\\b",
+      "why": "reports an empty session as a label and a zero (D-045)"
+    },
+    {
+      "re": "\\b0\\s+(of|out of)\\s+\\d+\\s*(min|mins|minutes?|hours?)?\\s*(on task|on-task|focused|of focus|of work)\\b",
+      "why": "reports an empty session as a fraction (D-045)"
+    },
+    {
+      "re": "\\bno\\s+(focused|focus|on[- ]task)\\s+(time|minutes?|mins?)\\b",
+      "why": "tells the user they did nothing, passively (D-045)"
     }
   ],
   "allow": [
@@ -124,6 +144,16 @@
       "key": "continue.panel",
       "match": "away for about {awayMin} min",
       "why": "D-018: absence length shown once, neutrally, after an absence auto-pause (BR-1)"
+    },
+    {
+      "key": "summary.time",
+      "match": "and spent {actual}",
+      "why": "§6: planned against actual is session time, not time away (rule 6); every placeholder is now also linted as \"0 min\""
+    },
+    {
+      "key": "summary.private.time",
+      "match": "and spent {actual}",
+      "why": "§6.1: the same planned-against-actual line, with the private wording (rule 6)"
     }
   ]
 }

@@ -3,12 +3,13 @@
 // Seeded PRNG, so a failure is reproducible from the printed seed.
 import { describe, expect, it } from "vitest";
 import { buildTopicContext, classifyPage } from "../../../src/core/classify";
+import type { Classification } from "../../../src/core/observation";
 import { reduceSession } from "../../../src/core/session/reducer";
 import { buildSessionRecord } from "../../../src/core/session/summary";
 import { elapsedMs, endsAt, openPause, pausedMs, remainingMs, totalMs } from "../../../src/core/session/time";
 import type { Effect, SessionInput } from "../../../src/core/session/types";
 import { validateActiveState } from "../../../src/core/storage/validate";
-import type { ActiveState } from "../../../src/core/types";
+import type { ActiveState, Segment } from "../../../src/core/types";
 import { cmd, draft, MIN, T0 } from "./helpers";
 
 function mulberry32(seed: number): () => number {
@@ -79,6 +80,8 @@ function simulate(seed: number, steps: number): void {
       now,
       privateNotifications,
       defaultMode: "gentle",
+      driftThresholdSec: 90,
+      recoveryThresholdSec: 20,
       newId: () => `id${++ids}`,
       classify: (obs, state) => classifyPage(obs, state, buildTopicContext(state.session)),
     });
@@ -176,7 +179,7 @@ function simulate(seed: number, steps: number): void {
       // In minutes: session time (actualMin, which already contains awayMs: away counts as
       // session time per D-022) + absence pauses + break + user pauses ≤ wall clock + 1
       // (+1 more for the four independent roundings).
-      const rec = buildSessionRecord(state, s.ending.endReason, s.ending.endedAt);
+      const rec = buildSessionRecord(state, s.ending.endReason, s.ending.endedAt, []);
       const userPauseMin = Math.round(pausedMs(s, until, "pause") / MIN);
       const absentPauseMin = Math.round(pausedMs(s, until, "auto_absent") / MIN);
       expect(rec.actualMin + absentPauseMin + rec.summary.breakMin + userPauseMin, where).toBeLessThanOrEqual(
@@ -218,5 +221,142 @@ describe("random sequences keep the invariants", () => {
     ]) {
       expect(seen.has(k), k).toBe(true);
     }
+  });
+});
+
+// ---- review M1: the buckets, against the reducer's own segment effects ----
+
+/**
+ * The summary is built from rows, so the rows have to come from the thing that writes
+ * them. This drives observations, attention changes, ticks, pauses and breaks through
+ * the reducer, applies every `AppendSegment` / `CloseSegment` effect to a repository
+ * the way the engine's effect runner does, and then builds the record from what is in
+ * that repository. The double count M1 found — two rows, one of them never closed,
+ * each run to the session's end — fails `recorded <= actualMin` here on the first seed.
+ */
+function simulateSegments(seed: number): void {
+  const rnd = mulberry32(seed * 7919 + 13);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const kinds = ["relevant", "irrelevant", "uncertain", "excluded"] as const;
+  type Kind = (typeof kinds)[number];
+  const classOf: Record<Kind, Classification> = {
+    relevant: { class: "RELEVANT", reason: "allowed_host", confidence: "high" },
+    irrelevant: { class: "LIKELY_IRRELEVANT", reason: "distraction_rule", confidence: "high" },
+    uncertain: { class: "UNCERTAIN", reason: "mixed_use_no_match", confidence: "low" },
+    excluded: { class: "EXCLUDED", reason: "excluded", confidence: "high" },
+  };
+  let kind: Kind = "relevant";
+  let now = T0;
+  let state: ActiveState | null = reduceSession(null, cmd("session.start", { draft: draft({ plannedMin: 60 }) }), {
+    now,
+    privateNotifications: false,
+    defaultMode: "gentle",
+    driftThresholdSec: 90,
+    recoveryThresholdSec: 20,
+    newId: () => "s1",
+    classify: () => classOf[kind],
+  }).state;
+  // The repository: seq is the key, exactly as the segment store's is (DATA_MODEL §4).
+  const rows = new Map<number, Segment>();
+  let ids = 0;
+
+  for (let i = 0; i < 160 && state !== null; i++) {
+    now += Math.floor(rnd() * pick([2, 10, 45, 120, 600]) * 1_000);
+    kind = pick(kinds);
+    const r = rnd();
+    const input: SessionInput =
+      r < 0.5
+        ? {
+            kind: "observation",
+            obs: {
+              tabId: pick([3, 7, 9]),
+              at: now - Math.floor(rnd() * 5_000),
+              flags: { excluded: kind === "excluded", internal: false, placeholder: false, ephemeral: false },
+              volatile: { title: "a page" },
+              ...(kind === "excluded" ? {} : { host: `${kind}.example.com` }),
+            },
+          }
+        : r < 0.65
+          ? { kind: "tick" }
+          : r < 0.8
+            ? { kind: "idle", state: pick(["active", "idle", "locked"] as const), at: now }
+            : r < 0.85
+              ? { kind: "focus", focused: rnd() < 0.5, at: now }
+              : pick([
+                  cmd("session.pause"),
+                  cmd("session.resume"),
+                  cmd("break.start", { minutes: 5 }),
+                  cmd("break.end"),
+                ]);
+    const res = reduceSession(state, input, {
+      now,
+      privateNotifications: false,
+      defaultMode: "gentle",
+      driftThresholdSec: 90,
+      recoveryThresholdSec: 20,
+      newId: () => `id${++ids}`,
+      classify: () => classOf[kind],
+    });
+    if (res.error !== undefined) continue;
+    state = res.state;
+    // The effect runner, in order (ARCHITECTURE §5.5) — except that one close in seven
+    // never runs. That is not a contrivance: persist-before-effects means a service
+    // worker that dies between the two leaves exactly this behind (DATA_MODEL §8), and
+    // an unclosed row in the middle of a session is the only way to reach the double
+    // count M1 found. Without this the live reducer only ever leaves the *last* row
+    // open, and the arithmetic bug is unreachable from here.
+    for (const e of res.effects) {
+      if (e.type === "AppendSegment") rows.set(e.segment.seq, e.segment);
+      if (e.type === "CloseSegment" && rnd() < 0.15) continue;
+      if (e.type === "CloseSegment") {
+        const row = rows.get(e.seq);
+        if (row !== undefined) rows.set(e.seq, { ...row, end: e.end });
+      }
+    }
+  }
+  if (state === null) return;
+  const stopped = reduceSession(state, cmd("session.stop"), {
+    now,
+    privateNotifications: false,
+    defaultMode: "gentle",
+    driftThresholdSec: 90,
+    recoveryThresholdSec: 20,
+    newId: () => `id${++ids}`,
+    classify: () => classOf[kind],
+  });
+  const ended = stopped.state;
+  expect(ended, `seed ${seed}`).not.toBeNull();
+  if (ended === null) return;
+  for (const e of stopped.effects) {
+    if (e.type === "AppendSegment") rows.set(e.segment.seq, e.segment);
+    if (e.type === "CloseSegment") {
+      const row = rows.get(e.seq);
+      if (row !== undefined) rows.set(e.seq, { ...row, end: e.end });
+    }
+  }
+  const endedAt = ended.session.ending?.endedAt ?? now;
+  const rec = buildSessionRecord(ended, "user_stop", endedAt, [...rows.values()]);
+  const sm = rec.summary;
+  const where = `seed ${seed} rows ${rows.size}`;
+  const recorded = sm.focusedMin + sm.driftMin + sm.uncertainMin + sm.excludedMin + sm.idleMin;
+  // Rounding: each bucket is rounded on its own, so five of them can be half a minute
+  // high each. Nothing here can hide a doubled bucket, which is minutes out.
+  expect(recorded, where).toBeLessThanOrEqual(rec.actualMin + 3);
+  for (const [name, value] of Object.entries({
+    focusedMin: sm.focusedMin,
+    driftMin: sm.driftMin,
+    uncertainMin: sm.uncertainMin,
+    excludedMin: sm.excludedMin,
+    idleMin: sm.idleMin,
+  })) {
+    expect(value, `${where} ${name}`).toBeLessThanOrEqual(rec.actualMin + 1);
+    expect(value, `${where} ${name}`).toBeGreaterThanOrEqual(0);
+  }
+  for (const h of sm.relevantHosts) expect(h.minutes, `${where} ${h.host}`).toBeLessThanOrEqual(sm.focusedMin + 1);
+}
+
+describe("review M1: the buckets never exceed the time they are built from", () => {
+  it.each(Array.from({ length: 40 }, (_, i) => i + 1))("seed %i", (seed) => {
+    simulateSegments(seed);
   });
 });

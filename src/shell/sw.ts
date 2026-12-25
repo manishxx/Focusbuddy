@@ -117,6 +117,9 @@ const boot = createBoot({
       repos: withPrefsInvalidation(result.repos, () => observeCache.invalidate()),
       ports: effectPorts,
       signals: chromeSignals,
+      // ADR-0008: the recovery title gate shares this cache with the resolver, so there
+      // is one observation context and one exclusion rule in the extension.
+      observeContext: () => observeCache.get(),
       clock: systemClock,
       newId: () => crypto.randomUUID(),
       notices: result.notices,

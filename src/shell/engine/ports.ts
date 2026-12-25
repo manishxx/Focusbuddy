@@ -59,6 +59,18 @@ export interface SignalsPort {
   read(idleThresholdSec: number): Promise<{ idleState?: IdleStateName; browserFocused?: boolean }>;
 }
 
+/**
+ * One tab's live url and title, for the recovery acknowledgement (FR-R1, DRIFT_SPEC
+ * §4). `chrome.tabs.get`, wrapped: the values are used once and dropped, and none of
+ * them is ever persisted or logged (D-015, D-028). `null` means the tab has gone away.
+ * `windowId` and `incognito` are here because the title gate feeds this straight into
+ * `observe()` (ADR-0008), which needs a whole `RawObservation` — an incognito tab must
+ * reach the pipeline as one, not as an ordinary page.
+ */
+export interface TabTitlePort {
+  read(tabId: number): Promise<{ url?: string; title?: string; windowId?: number; incognito?: boolean } | null>;
+}
+
 /** OBSERVATION_SPEC §6 step 7: `permissions.remove` needs a user gesture, so never here. */
 export interface PermissionsPort {
   /** True when the optional host permission is held. */
@@ -70,6 +82,8 @@ export type EffectPorts = {
   notifications: NotificationsPort;
   action: ActionPort;
   snapshot: SnapshotPort;
+  /** Optional: absent means a recovery falls through to the objective (no title read). */
+  tabs?: TabTitlePort;
 };
 
 /** The extra ports only the delete-all flow needs (all optional: absent = skipped). */

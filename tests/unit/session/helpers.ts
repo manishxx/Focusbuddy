@@ -15,6 +15,9 @@ export function ctx(now: number, over: Partial<ReduceContext> = {}): ReduceConte
     now,
     privateNotifications: false,
     defaultMode: "gentle",
+    // DATA_MODEL §2 defaults (prefs): 90 s to drift, 20 s to recover.
+    driftThresholdSec: 90,
+    recoveryThresholdSec: 20,
     newId: () => `s${++n}`,
     // CLASSIFIER_SPEC §3: the real classifier, with the topic context the shell derives.
     // The default draft below allows `docs.example.com` (not mixed-use), so an ordinary

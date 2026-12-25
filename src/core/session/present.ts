@@ -17,10 +17,14 @@ export const ALARM_NAMES: readonly AlarmName[] = [
   "fb.stalePause",
 ];
 
-export const notificationIds = (sessionId: string): { start: string; continue: string; break: string } => ({
+export const notificationIds = (
+  sessionId: string,
+): { start: string; continue: string; break: string; recovery: string } => ({
   start: `fb.start.${sessionId}`,
   continue: `fb.continue.${sessionId}`,
   break: `fb.break.${sessionId}`,
+  /** DRIFT_SPEC §4: one id per session, so a second recovery replaces the first. */
+  recovery: `fb.recovery.${sessionId}`,
 });
 
 /** Badge + tooltip for `state` at `now` (null = no session). */

@@ -1,4 +1,9 @@
-# Drift evaluator and session summary — v1.0 (Day 12)
+# Drift evaluator and session summary — v1.1 (Day 12)
+
+**v1.1 (D-048)** applies the independent review: the live recovery title must pass the real
+observation path and not a host comparison (ADR-0008); the summary clamps a row against the next one;
+a recovery is never announced into an absence or a pause; §6.1's threshold is measured against
+attended time, not recorded time; and the lint checks every string in its zero rendering.
 
 Implements ARCHITECTURE §5.4 (hysteresis), the recovery half of §5.6, FR-C6, FR-H3, FR-R1, AC-07,
 AC-14, AC-19 and AC-23. The classifier (Day 11) says what a page *is*; this day decides what to make
@@ -41,6 +46,11 @@ Counting rules, evaluated on the context being left:
 | any class with `attention !== "ACTIVE_INPUT"` | pauses it |
 | no open context at all (`current` absent) | pauses it |
 
+A known consequence of Day 10's back-dating, recorded rather than fixed: when a back-dated `idle`
+precedes the open row's start, `attentionSegment` floors the boundary at `open.since`, so the whole
+row becomes idle and its minutes move from a class bucket to `idleMin`. Day 12 is the first day that
+moves minutes between two *reported* numbers rather than just between rows.
+
 **The recovery timer pauses on suspended attention too.** ARCHITECTURE does not say so; this spec
 decides it. Someone who walked away in the middle of RECOVERING has not come back to work, and
 crediting their absence as recovery would announce a recovery to an empty chair.
@@ -48,7 +58,7 @@ crediting their absence as recovery would announce a recovery to an empty chair.
 ## 3. The phases
 
 Exactly ARCHITECTURE §5.4's machine, with the thresholds from preferences
-(`driftThresholdSec` default 90, `recoverySec` default 20).
+(`driftThresholdSec` default 90, `recoveryThresholdSec` default 20 — v1.0 called it `recoverySec`, which is not the field's name).
 
 - `ON_TASK → DRIFT_PENDING` when LIKELY_IRRELEVANT is observed under ACTIVE_INPUT. UNCERTAIN never
   starts it (D-004).
@@ -72,7 +82,12 @@ acceptance table names a test for exactly that.
 `RECOVERING → ON_TASK` emits an effect carrying the session id and the episode id. The **text** is
 assembled in the shell, in the order FR-R1 fixes: the next-step note → the last RELEVANT tab's
 **live** title, read with `tabs.get(lastRelevant.tabId)` at that moment and never stored → the
-objective. A tab that has gone away falls through to the next source. The template comes from the
+objective. A tab that has gone away falls through to the next source — and so does one that has **navigated
+elsewhere** (its live host no longer matches `lastRelevant.host`) or whose live title is a
+placeholder. v1.0 asked only for the first of those. Without the host check the acknowledgement
+could quote the title of whatever is in that tab now, which may be a page the exclusion list exists
+never to look at: the one place in the product where a title is read live is also the one place it
+could be read from the wrong page (D-046). The template comes from the
 reviewed message bank; nothing here composes user-facing prose in code.
 
 Day 12 **shows** the recovery acknowledgement through the badge, the panel and the existing
@@ -80,7 +95,10 @@ notification channel only. No escalation, no overlay, no sound: those belong to 
 
 ## 5. The two counters
 
-`driftEpisodes` and `recoveries` live on `ActiveState` and are **optional**, with absent read as 0.
+`driftEpisodes` and `recoveries` live on `ActiveState` at the **top level**, not inside `drift`, and
+are **optional**, with absent read as 0. Not inside `drift`, because every pause, break and resume
+replaces that whole object with a fresh `ON_TASK` one, so nesting them there would mean threading
+them through every reset.
 That is deliberate: a record written by the Day 11 build must stay valid, so there is no required
 field to migrate and no live session to destroy. This is D-036's M4 answered in the design rather
 than in review.
@@ -122,11 +140,23 @@ by design every page they visit is EXCLUDED, `focusedMin` is 0 and `relevantHost
 summary that reads "0 minutes focused" is both false and unkind, and it is aimed at precisely the
 person the exclusion list exists to protect.
 
-So: when `excludedMin` is at least a fifth of recorded time, the summary's own wording must say that
-the time was spent on sites Focus Buddy **deliberately does not record**, not that nothing happened.
+So: when `excludedMin` is at least a fifth of **attended** time — focused, drift, uncertain and
+excluded, with idle left out — **or** whenever `focusedMin` is 0 and anything at all was excluded, the
+summary's own wording must say that the time was spent on sites Focus Buddy **deliberately does not
+record**, not that nothing happened.
+
+v1.0 measured the share against *recorded* time, idle included. The reasoning was sound on its own —
+one private minute should not relabel an hour's absence — but it abandoned the case the rule exists
+for: an hour of 10 minutes' excluded input and 50 idle fell under the threshold and rendered "About
+0 min was on task" to exactly the person D-045 names. Hence the second, unconditional clause.
 Day 12 ships (a) `excludedMin` computed correctly, (b) the message-bank entries for that case, and
 (c) an extension of the existing banned-phrase lint so that "you did nothing", "no activity",
-"nothing recorded", "unproductive", "wasted" and their obvious variants fail the build. The UI that
+"nothing recorded", "unproductive", "wasted" and their obvious variants fail the build — **including
+the passive forms** ("Nothing was recorded") and the `<label>: 0 min` and `0 of N` shapes a screen
+would produce. The lint must substitute a **zero** duration as well as an ordinary one for every
+placeholder, so that a string is checked in the rendering that makes it cruel. Without that it can
+only catch sentences someone wrote the cruelty into, never one that becomes cruel when a number is
+zero — which is the whole failure mode here, and `summary.time` is already such a string. The UI that
 renders it is Day 13; the wording and the lint are this day's, because the lint is what stops a later
 day writing the cruel sentence by accident.
 
@@ -149,6 +179,8 @@ FR-H3 still holds in full: no scores, no grades, no streaks, and recoveries are 
 | — | Suspended attention pauses the recovery timer, and no recovery is announced for an absence |
 | AC-14 | The summary shows planned, actual and focused time and the episode count, all from segments |
 | AC-19 | Idle and locked segment time appears in `idleMin` and not in a class bucket |
-| §6 | The final open segment is in the summary, closed at `endedAt` |
+| §6 | The final open segment is in the summary, closed at `endedAt`, and a row that never closed is clamped at the next row's start so the buckets cannot exceed the session |
+| §4 | An excluded page's live title is never used, proven on a same-host page excluded by path and by query term (ADR-0008) |
+| §8 | No recovery is announced into an absence or into a pause, and the recovery notification is cleared on pause, break and end |
 | §6.1 | A session whose pages are all EXCLUDED produces a summary that says so, and the lint rejects the banned phrasings |
 | D-028 | No title, path or query reaches a `SessionRecord`; the recovery title is read live and never stored |

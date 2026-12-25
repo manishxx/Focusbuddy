@@ -46,6 +46,8 @@ function expectEnding(r: ReturnType<typeof run>, reason: string) {
     `fb.start.${st.session.id}`,
     `fb.continue.${st.session.id}`,
     `fb.break.${st.session.id}`,
+    // Day 12: the recovery acknowledgement is a session notification like the others.
+    `fb.recovery.${st.session.id}`,
   ]);
   expect(badge(r.effects)).toEqual({ type: "SetBadge", text: "" });
   expect(title(r.effects)).toMatchObject({ key: "tooltip.none" });

@@ -202,7 +202,7 @@ describe("D-023 review F4: no double counting of a gap while IDLE/LOCKED", () =>
     const paused = valid(run(afterBoot, { kind: "tick" }, T0 + 21 * MIN));
     expect(paused.session.pauses).toEqual([{ from: T0 + 10 * MIN, kind: "auto_absent" }]);
     const ended = valid(run(paused, cmd("session.stop"), T0 + 21 * MIN));
-    const rec = buildSessionRecord(ended, "user_stop", T0 + 21 * MIN);
+    const rec = buildSessionRecord(ended, "user_stop", T0 + 21 * MIN, []);
     expect(rec.summary.awayMin).toBe(11);
     expect(rec.actualMin).toBe(10);
     expect(rec.actualMin + rec.summary.awayMin).toBeLessThanOrEqual(21 + 1);

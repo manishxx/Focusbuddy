@@ -49,8 +49,14 @@ export async function buildSummaryAndPurgeRaw(
     const existing = await repos.sessions.get(id);
     if (existing !== null) summaryId = id;
     else if (state !== null && state.session.id === id) {
+      // DRIFT_SPEC §6: the summary is built from the segments, so they are read here,
+      // **before** the purge below. The reducer has already closed the open row at
+      // `endedAt` (its CloseSegment effect runs before this one), so the final stretch
+      // of the session is in the rows this reads.
+      step = "E_SUMMARY_READ_SEGMENTS";
+      const segments = repos.segments === null ? [] : await repos.segments.listForSession(id);
       step = "E_SUMMARY_WRITE";
-      const written = await repos.sessions.put(buildSessionRecord(state, effect.endReason, effect.endedAt));
+      const written = await repos.sessions.put(buildSessionRecord(state, effect.endReason, effect.endedAt, segments));
       if (written.ok) summaryId = id;
       else codes.push("E_SUMMARY_INVALID");
     } else codes.push("E_SUMMARY_NO_STATE");

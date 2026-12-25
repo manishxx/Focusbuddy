@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { parseEmpty, parseMinutes, parseNote, parseStartPayload } from "../../../src/core/session/draft";
 import { alarmsFor, presentation } from "../../../src/core/session/present";
-import { buildSnapshot, snapshotKey } from "../../../src/core/session/snapshot";
+import { buildSnapshot, snapshotKey, statusOf, type SnapshotStatus } from "../../../src/core/session/snapshot";
+import { format, hasMessage } from "../../../src/core/messages";
 import { buildSessionRecord } from "../../../src/core/session/summary";
 import { elapsedMs, endsAt, naturalEndAt, pausedMs, remainingMs, totalMs } from "../../../src/core/session/time";
 import { validateActiveState, validateSessionRecord } from "../../../src/core/storage/validate";
@@ -85,6 +86,50 @@ describe("buildSnapshot (API_CONTRACTS §6)", () => {
     const muted: ActiveState = { ...started(), policy: { ...started().policy, mutedUntil: T0 + 9 } };
     expect(buildSnapshot(muted, [], undefined, T0).session?.mutedUntil).toBe(T0 + 9);
   });
+  it("status follows the drift phase, then the tab in front (DRIFT_SPEC §1.1)", () => {
+    const base = started();
+    const phases = [
+      ["ON_TASK", "on_task"],
+      ["DRIFT_PENDING", "drift_pending"],
+      ["DRIFTED", "drifted"],
+      ["RECOVERING", "recovering"],
+    ] as const;
+    for (const [phase, status] of phases) {
+      const st: ActiveState = {
+        ...base,
+        drift: { phase, since: T0, accumulatedMs: 0, ...(phase === "ON_TASK" ? {} : { episodeId: "e1" }) },
+      };
+      expect(statusOf(st)).toBe(status);
+      expect(buildSnapshot(st, [], undefined, T0).session?.status).toBe(status);
+    }
+  });
+  it("status shows the tab in front while ON_TASK: unsure and private", () => {
+    const base = started();
+    const open = { segmentSeq: 0, tabId: 7, since: T0, reason: "mixed_use_no_match" as const };
+    expect(statusOf({ ...base, current: { ...open, class: "UNCERTAIN", host: "mixed.example.com" } })).toBe("unsure");
+    expect(statusOf({ ...base, current: { ...open, class: "EXCLUDED", reason: "excluded" } })).toBe("excluded");
+    expect(
+      statusOf({ ...base, current: { ...open, class: "RELEVANT", reason: "allowed_host", host: "a.example.com" } }),
+    ).toBe("on_task");
+    // A private page while DRIFTED still reports the drift: it is a property of the
+    // session, not of whichever tab happens to be in front.
+    const drifted: ActiveState = {
+      ...base,
+      drift: { phase: "DRIFTED", since: T0, accumulatedMs: 90_000, episodeId: "e1" },
+      current: { ...open, class: "EXCLUDED", reason: "excluded" },
+    };
+    expect(statusOf(drifted)).toBe("drifted");
+  });
+  it("every status the snapshot can report has a line in the message bank", () => {
+    // Review minor: `drift_pending` was reachable in the snapshot with nothing to say.
+    // The UI is Day 13's, so this is the only place that can hold the bank to the type.
+    const statuses: SnapshotStatus[] = ["on_task", "unsure", "drift_pending", "drifted", "recovering", "excluded"];
+    for (const status of statuses) {
+      const key = `status.${status}`;
+      expect(hasMessage(key), key).toBe(true);
+      if (hasMessage(key)) expect(format(key, {}).trim(), key).not.toBe("");
+    }
+  });
   it("snapshotKey ignores `at`", () => {
     const a = buildSnapshot(started(), [], undefined, T0 + MIN);
     const b = buildSnapshot(started(), [], undefined, T0 + 2 * MIN);
@@ -106,7 +151,7 @@ describe("buildSessionRecord", () => {
     st = valid(run(st, { kind: "idle", state: "locked", at: T0 + 30 * MIN }, T0 + 30 * MIN));
     st = valid(run(st, { kind: "tick" }, T0 + 45 * MIN));
     st = valid(run(st, cmd("session.stop"), T0 + 50 * MIN));
-    const rec = buildSessionRecord(st, "user_stop", T0 + 50 * MIN);
+    const rec = buildSessionRecord(st, "user_stop", T0 + 50 * MIN, []);
     expect(validateSessionRecord(rec).ok).toBe(true);
     expect(rec).toMatchObject({ id: "s1", startedAt: T0, endedAt: T0 + 50 * MIN, plannedMin: 120, actualMin: 20 });
     expect(rec.summary).toMatchObject({
@@ -117,11 +162,11 @@ describe("buildSessionRecord", () => {
       interventions: 0,
       responses: {},
     });
-    expect(buildSessionRecord(st, "user_stop", T0 - 5).endedAt).toBe(T0);
+    expect(buildSessionRecord(st, "user_stop", T0 - 5, []).endedAt).toBe(T0);
     // D-022: awayMin also includes the browser-closed time (awayMs).
-    expect(buildSessionRecord({ ...st, awayMs: 7 * MIN + 20_000 }, "user_stop", T0 + 50 * MIN).summary.awayMin).toBe(
-      27,
-    );
+    expect(
+      buildSessionRecord({ ...st, awayMs: 7 * MIN + 20_000 }, "user_stop", T0 + 50 * MIN, []).summary.awayMin,
+    ).toBe(27);
   });
 });
 

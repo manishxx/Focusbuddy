@@ -17,7 +17,7 @@
  *   signals (ATTENTION_SPEC §2.1); `session.start` re-reads them too (D-035);
  *   `idle` events are back-dated by idleThresholdSec (D-023, F7).
  */
-import type { Classification, Observation } from "../../core/observation";
+import type { Classification, Observation, ObserveContext } from "../../core/observation";
 import { defaultPreferences } from "../../core/storage/defaults";
 import {
   buildSnapshot,
@@ -38,6 +38,7 @@ import { STORAGE_DELETED } from "../storage/kvLock";
 import type { StorageRepos } from "../storage/openStorage";
 import { createClassifier } from "./classifier";
 import { text } from "./format";
+import { showRecovery } from "./recovery";
 import type { EffectPorts, SignalsPort } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
 
@@ -85,6 +86,12 @@ export type EngineOptions = {
    * Absent (tests, and any wake where it can't be read) = keep the stored signals.
    */
   signals?: SignalsPort;
+  /**
+   * The shell's cached `ObserveContext` (prefs + our own origin). The recovery title
+   * gate runs the live url and title through the same `observe()` the live pipeline
+   * uses, so it needs the same context (ADR-0008). Absent = no title is ever used.
+   */
+  observeContext?: () => Promise<ObserveContext>;
 };
 
 export interface Engine {
@@ -168,7 +175,12 @@ export function createEngine(options: EngineOptions): Engine {
     }
   }
 
-  async function runEffect(fx: Effect, state: ActiveState | null, codes: string[]): Promise<void> {
+  async function runEffect(
+    fx: Effect,
+    state: ActiveState | null,
+    codes: string[],
+    privateNotifications: boolean,
+  ): Promise<void> {
     switch (fx.type) {
       case "ScheduleAlarm":
         await ports.alarms.create(
@@ -198,6 +210,20 @@ export function createEngine(options: EngineOptions): Engine {
         if (key === lastPublished) return; // published only when its content changes (§6)
         await ports.snapshot.publish(snap);
         lastPublished = key;
+        return;
+      }
+      case "ShowRecovery": {
+        // DRIFT_SPEC §4: the text is assembled here, from the note, the **live** tab
+        // title and the objective, and the title is dropped the moment it is shown.
+        // The classifier handed over is the engine's own, so the gate on that title is
+        // the same observe-and-classify path every page takes (ADR-0008, C1).
+        await showRecovery(state, fx, {
+          ...(ports.tabs !== undefined && { tabs: ports.tabs }),
+          ...(options.observeContext !== undefined && { observeContext: options.observeContext }),
+          classify,
+          show: (id, content) => ports.notifications.create(id, content),
+          privateNotifications: privateNotifications,
+        });
         return;
       }
       case "BuildSummaryAndPurgeRaw": {
@@ -241,6 +267,7 @@ export function createEngine(options: EngineOptions): Engine {
     SetActionTitle: "E_FX_ACTION_TITLE",
     PublishSnapshot: "E_FX_SNAPSHOT",
     BuildSummaryAndPurgeRaw: "E_FX_SUMMARY",
+    ShowRecovery: "E_FX_RECOVERY",
     AppendSegment: "E_FX_SEGMENT",
     // A thrown close is a segment write that really failed (OBSERVATION_SPEC §7 lists
     // no separate code for it; `E_FX_SEGMENT_STALE` is for a refused, not a failed, close).
@@ -248,11 +275,15 @@ export function createEngine(options: EngineOptions): Engine {
     Diag: "E_FX_DIAG",
   };
 
-  async function runEffects(effects: readonly Effect[], state: ActiveState | null): Promise<void> {
+  async function runEffects(
+    effects: readonly Effect[],
+    state: ActiveState | null,
+    privateNotifications = false,
+  ): Promise<void> {
     const codes: string[] = [];
     for (const fx of effects) {
       try {
-        await runEffect(fx, state, codes);
+        await runEffect(fx, state, codes, privateNotifications);
       } catch (error) {
         if (!isDeleted(error)) codes.push(FX_CODES[fx.type]);
       }
@@ -343,6 +374,9 @@ export function createEngine(options: EngineOptions): Engine {
         now,
         privateNotifications: prefs.privateNotifications,
         defaultMode: prefs.defaultMode,
+        // DRIFT_SPEC §3: the thresholds come from preferences, read per evaluation.
+        driftThresholdSec: prefs.driftThresholdSec,
+        recoveryThresholdSec: prefs.recoveryThresholdSec,
         newId,
         classify,
         ...(options.segmentCap !== undefined && { segmentCap: options.segmentCap }),
@@ -359,7 +393,7 @@ export function createEngine(options: EngineOptions): Engine {
     // The gate follows the state, not the command: "on" only for an ACTIVE session
     // (OBSERVATION_SPEC §2.2), so null, ENDING, PAUSED and ON_BREAK all turn it off.
     notifyState(result.state);
-    await runEffects(result.effects, result.state);
+    await runEffects(result.effects, result.state, prefs.privateNotifications);
     return { ok: true, ...(result.data !== undefined && { data: result.data }) };
   }
 

@@ -9,3 +9,18 @@
 | M22 | SD-1 | Only if you approve the Chrome for Testing 120 download (about 150 MB from Google): the architect runs the smoke test and platform probe on it | Approve or decline |
 
 Earlier spike checks still open: see `spikes/day02-feasibility/MANUAL_CHECKLIST.md` (M2, M4, M5, M8, M11, M13, M16–M19, M7 muted).
+
+## M25 — the recovery acknowledgement, as it actually appears (Day 12)
+Nothing automated can judge how a native notification reads. With a session running, drift to an
+irrelevant page for more than 90 seconds, then return to an allowed one and stay for 20 seconds.
+
+1. The acknowledgement appears once, and names your next step if you wrote one, else the page you
+   came back to, else your objective.
+2. It never escalates and never repeats itself.
+3. With **private notifications** on, repeat: the text must be generic, with no task label, and must
+   stay readable on a lock screen.
+4. Switch the tab to a different site *before* the acknowledgement appears: it must not quote the
+   new page's title (D-046).
+5. **The same-host case (ADR-0008).** On a site you allowed, type something sensitive into that
+   site's own search box — a condition, a lawyer, a bank — then recover. The acknowledgement must not
+   quote the search title, even though the host never changed.

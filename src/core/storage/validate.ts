@@ -592,7 +592,7 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
       "sessionOverrides",
       "segSeq",
     ],
-    ["current", "lastRelevant", "pending", "absentSince"],
+    ["current", "lastRelevant", "pending", "absentSince", "driftEpisodes", "recoveries"],
   );
   // DATA_MODEL v1.3: one optional attempt time per notification.
   const n = c.obj(o.notified, `${p}.notified`, [], NOTIFIED_KEYS);
@@ -648,6 +648,10 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
   });
   const d = c.obj(o.drift, `${p}.drift`, ["phase", "since", "accumulatedMs"], ["episodeId"]);
   const episodeId = opt(d, "episodeId", (y) => c.id(y, `${p}.drift.episodeId`));
+  // v1.8 (D-044): both counters are optional, and absent reads as 0. A Day 11 record
+  // has neither, and must stay valid — there is no migration and no session to end.
+  const driftEpisodes = opt(o, "driftEpisodes", (y) => c.int(y, `${p}.driftEpisodes`, 0));
+  const recoveries = opt(o, "recoveries", (y) => c.int(y, `${p}.recoveries`, 0));
   const pol = c.obj(
     o.policy,
     `${p}.policy`,
@@ -685,6 +689,8 @@ function validateActiveStateInner(v: unknown): Result<ActiveState> {
     ),
     segSeq: c.int(o.segSeq, `${p}.segSeq`, 0),
     ...(absentSince !== undefined && { absentSince }),
+    ...(driftEpisodes !== undefined && { driftEpisodes }),
+    ...(recoveries !== undefined && { recoveries }),
     ...(current !== undefined && { current }),
     ...(lastRelevant !== undefined && { lastRelevant }),
     ...(pending !== undefined && { pending }),
