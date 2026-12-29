@@ -126,6 +126,9 @@ const BAD: Case[] = [
     "no-restricted-syntax",
   ],
   ["ui onMessageExternal", UI, `chrome.runtime.onMessageExternal.addListener(() => false);`, "no-restricted-syntax"],
+  // UI holds no per-tab state and reads no tab (FR-P2, Day 13 review m10)
+  ["ui chrome.tabs.query", UI, `export const t = () => chrome.tabs.query({ active: true });`, "no-restricted-syntax"],
+  ["ui quoted chrome['tabs']", UI, `export const t = chrome["tabs"];`, "no-restricted-syntax"],
 
   // ---- Day 05 review (F2): evasions that used to pass ----
   // network through global objects or indirection

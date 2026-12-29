@@ -10,6 +10,26 @@
 import type { ActiveSession, PauseKind } from "../types";
 
 export const MINUTE_MS = 60_000;
+
+/**
+ * A duration in words: "0 min", "45 min", "1 h", "2 h 5 min" (UX_GUIDELINES U6, whole
+ * minutes and no ticking seconds).
+ *
+ * It **rounds up**, so "1 min" is shown until the time is really up and no surface ever
+ * says "0 min left" while a session still has time on it. This is the single definition of
+ * the rule: the service worker's notifications and tooltips reach it through
+ * `src/shell/engine/format.ts`, and the side panel calls it directly. It lives in core
+ * because it is arithmetic and string building, and needs no clock, no time zone, no
+ * `chrome` and no DOM (D-013 review: two copies of one formatting rule is how Day 09's
+ * host normalisation and Day 12's exclusion bug both happened).
+ */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / MINUTE_MS));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
 /** A pause this long ends the session with stale_pause (§5.1). */
 export const STALE_PAUSE_MS = 4 * 60 * MINUTE_MS;
 /** BR-3: the single "Break's over?" repeat comes 5 min after the first prompt. */

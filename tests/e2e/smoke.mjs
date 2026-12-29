@@ -10,7 +10,7 @@
 //
 // Builds nothing itself: run `npm run build` first.
 // Usage: node tests/e2e/smoke.mjs   Env: CHROME_PATH (default: local Google Chrome)
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,10 +20,15 @@ import puppeteer from "puppeteer-core";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dist = join(root, "dist");
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+// PANEL_SPEC §3: the side panel's <h1> is the heading of the current view, from the
+// message bank, not the product name. With no session it is the empty state's heading, or
+// the loading heading if the snapshot read has not come back yet. The options and
+// intervention pages still show the product name until their own days.
+const bank = JSON.parse(readFileSync(join(root, "src/core/messages/messages.json"), "utf8")).messages;
 const PAGES = [
-  { file: "sidepanel.html", h1: "Focus Buddy" },
-  { file: "options.html", h1: "Focus Buddy" },
-  { file: "intervention.html", h1: "Focus Buddy" },
+  { file: "sidepanel.html", h1: [bank["panel.empty.title"], bank["panel.loading"]] },
+  { file: "options.html", h1: ["Focus Buddy"] },
+  { file: "intervention.html", h1: ["Focus Buddy"] },
 ];
 const CONTROL_PATH = "/__fb_network_control";
 
@@ -202,7 +207,8 @@ try {
       await page.goto(origin + file, { waitUntil: "load", timeout: 15_000 });
       await page.waitForSelector("h1", { timeout: 5_000 });
       result.h1 = await page.$eval("h1", (el) => el.textContent);
-      if (result.h1 !== h1) fail(`${file}: h1 is ${JSON.stringify(result.h1)}, expected ${JSON.stringify(h1)}`);
+      if (!h1.includes(result.h1))
+        fail(`${file}: h1 is ${JSON.stringify(result.h1)}, expected one of ${JSON.stringify(h1)}`);
       await new Promise((r) => setTimeout(r, 300));
       result.cspViolations = await page.evaluate(() => globalThis.__fbCsp ?? []);
       if (result.cspViolations.length) fail(`${file}: ${result.cspViolations.length} CSP violation(s)`);

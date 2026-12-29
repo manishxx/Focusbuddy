@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts"],
+    include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
     exclude: ["node_modules/**", "dist/**", "spikes/**", "prototypes/**"],
     testTimeout: 60_000,
     coverage: {
@@ -23,6 +23,16 @@ export default defineConfig({
         "src/shell/adapters/tabs.ts",
         "src/shell/adapters/inject.ts",
         "src/shell/boot.ts",
+        // m13: the side panel. main.tsx and shared/mount.tsx are the mount wiring and
+        // shared/product.ts is one constant; they are covered by the e2e smoke test only.
+        "src/ui/shared/snapshot.ts",
+        "src/ui/shared/client.ts",
+        "src/ui/shared/minutes.ts",
+        "src/ui/shared/text.ts",
+        "src/ui/sidepanel/App.tsx",
+        "src/ui/sidepanel/parts.tsx",
+        "src/ui/sidepanel/Session.tsx",
+        "src/ui/sidepanel/SetUp.tsx",
       ],
       exclude: ["src/core/**/*.json"],
       reporter: [["text", { skipFull: false }], "text-summary"],

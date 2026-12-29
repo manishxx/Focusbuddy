@@ -24,3 +24,22 @@ irrelevant page for more than 90 seconds, then return to an allowed one and stay
 5. **The same-host case (ADR-0008).** On a site you allowed, type something sensitive into that
    site's own search box — a condition, a lawyer, a bank — then recover. The acknowledgement must not
    quote the search title, even though the host never changed.
+
+## M26 — The side panel, by keyboard and by screen reader (Day 13, AC-13, AC-16, AC-30)
+
+The automated half of AC-30 is an axe-core pass in jsdom, which cannot hear anything. This check is
+the half a machine cannot do. Load the unpacked extension and open the panel.
+
+1. **Keyboard only.** Put the mouse away. From the empty state, create a session, pause it, resume
+   it, take a break, end the break, then end the session — all with Tab, Shift+Tab, Enter, Space and
+   the arrow keys. Every control must be reachable, the focus ring must always be visible, and
+   Escape must leave every inline confirm without changing anything.
+2. **Monitoring indicator (AC-16).** With a session running, the panel says monitoring is on *in
+   words*, and the toolbar badge shows `ON`. Both, not one.
+3. **VoiceOver (⌘F5).** Walk the active view. The headings must read in order, the task and goal
+   must be announced with their labels, and the progress bar must be silent (it is `aria-hidden`).
+4. **The quiet-when-unsure rule (U2).** Open an unrelated tab until the panel says it is unsure.
+   VoiceOver must say *nothing*. Then let it drift past the threshold: the status change must be
+   announced. If the unsure state is announced, that is a bug and the day is not done.
+5. **Resizing.** Narrow the panel to its minimum width. Nothing may overlap or clip, and no control
+   may fall below a 24 × 24 px target.

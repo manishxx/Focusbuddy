@@ -35,7 +35,17 @@
 - Day 12: the summary and timeline must not read as "you did nothing" when a user's own subject is a sensitive one (OBSERVATION_SPEC §9).
 - Day 14: wire `src/shell/adapters/inject.ts` into the SW with the overlay bundle; AC-10 network-silence test.
 - Before release: remove `not_implemented`; real safe-mode boot and browser-restart (J10) checks in Chrome.
-- Day 13: move the hard-coded UI strings listed in `src/ui/shared/product.ts` into the bank.
+- Day 13: move the hard-coded UI strings listed in `src/ui/shared/product.ts` into the bank. **Done
+  for the panel's own copy; the manifest and `<title>` strings stay, because moving them needs
+  `_locales/` and `__MSG_*__`, and `product.ts`'s TODO now says so.**
+- Carried from Day 13: parse `min-height`/`min-width` out of `pages.css` and assert ≥ 24 px, the way
+  the contrast test now parses the colour tokens. About ten lines, and it would make AC-30's second
+  automated half real instead of an owner check (D-057).
+- Carried from Day 13: give `session.start`'s refusal a `replace` option, so the conflict card stops
+  needing the two-command exception written into PANEL_SPEC §1 (D-056).
+- Carried from Day 13 (**D-055, blocking for any surface that shows remaining time during a break**):
+  `endsAt` decays between publishes for `ON_BREAK` and must be fixed in the snapshot builder, not in
+  a view.
 - When a fixed typescript-eslint is ≥ 14 days old: upgrade (npm audit, dev-only).
 - Owner: M20 (V7), M21 (UX-6), M22 (Chrome 120 approval) in `tests/manual/OWNER_CHECKS.md`.
 

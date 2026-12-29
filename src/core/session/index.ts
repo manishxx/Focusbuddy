@@ -13,7 +13,17 @@ export type { Notice, NoticeCode, SnapshotSession, SnapshotStatus, UiSnapshot } 
 export { closeDrift, contextKind, evaluateDrift, onTaskDrift } from "./drift";
 export type { ContextKind, DriftContext, DriftResult, DriftState, DriftThresholds } from "./drift";
 export { buildSessionRecord, mostlyPrivate, PRIVATE_TIME_SHARE, RELEVANT_HOSTS_MAX } from "./summary";
-export { elapsedMs, endsAt, remainingMs, totalMs, openPause, naturalEndAt, pausedMs } from "./time";
+export {
+  elapsedMs,
+  endsAt,
+  formatDuration,
+  MINUTE_MS,
+  remainingMs,
+  totalMs,
+  openPause,
+  naturalEndAt,
+  pausedMs,
+} from "./time";
 export { ALARM_NAMES, BADGE_COLORS, alarmsFor, notificationIds, presentation } from "./present";
 export { SESSION_COMMAND_TYPES } from "./types";
 export type {

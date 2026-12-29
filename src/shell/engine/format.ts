@@ -1,20 +1,15 @@
 /**
  * Turns reducer placeholder values into message-bank strings. Clock times use the
- * device's local time zone (the core stays pure); durations round up to minutes.
+ * device's local time zone (the core stays pure); durations round up to
+ * minutes, by the one rule in `src/core/session/time.ts`.
  */
-import type { FxVars } from "../../core/session";
+import { formatDuration, type FxVars } from "../../core/session";
 import { format, type MessageKey, type MessageVars } from "../../core/messages";
 
-const MINUTE = 60_000;
-
-/** "45 min", "1 h", "2 h 5 min". Rounds up, so "1 min" is shown until time is really up. */
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / MINUTE));
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
+// The duration rule itself lives in src/core/session/time.ts, so the service worker and
+// the side panel cannot drift apart. Re-exported here because this is where the shell's
+// callers already look for it.
+export { formatDuration };
 
 const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 

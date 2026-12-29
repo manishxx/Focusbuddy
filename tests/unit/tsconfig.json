@@ -3,5 +3,12 @@
   "compilerOptions": {
     "types": ["node", "chrome"]
   },
-  "include": ["../../src/**/*.ts", "../../src/**/*.tsx", "./**/*.ts", "../../vitest.config.ts", "../../scripts/*.d.mts"]
+  "include": [
+    "../../src/**/*.ts",
+    "../../src/**/*.tsx",
+    "./**/*.ts",
+    "./**/*.tsx",
+    "../../vitest.config.ts",
+    "../../scripts/*.d.mts"
+  ]
 }

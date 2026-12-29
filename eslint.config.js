@@ -158,6 +158,15 @@ const UI_SYNTAX = [
       "Identifier[name=/^on(Message|Connect)(External)?$/], Literal[value=/^on(Message|Connect)(External)?$/], TemplateElement[value.raw=/on(Message|Connect)/]",
     message: "UI pages must not receive runtime messages or ports (API_CONTRACTS §1). Use the command client.",
   },
+  {
+    // FR-P2: the side panel is one window over whatever tab happens to be in front, so it holds
+    // no per-tab state and asks nothing about tabs. Everything it renders comes from the
+    // snapshot or a command reply (PANEL_SPEC §1). Reading chrome.tabs here would also be the
+    // first step towards a page-content read the privacy rule forbids.
+    selector:
+      "MemberExpression[object.name='chrome'][property.name='tabs'], MemberExpression[object.name='chrome'][property.value='tabs']",
+    message: "UI pages read no tabs and hold no per-tab state (FR-P2, PANEL_SPEC §1).",
+  },
 ];
 const CORE_TSX = [{ selector: "Program", message: "src/core is plain TypeScript: no .tsx files (ADR-0001)." }];
 const CORE_IMPORTS = {
@@ -230,6 +239,11 @@ export default tseslint.config(
   {
     files: ["tests/**/*.ts"],
     languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    // UI tests render React into jsdom, so they need both Node and browser globals.
+    files: ["tests/**/*.tsx"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     files: ["src/ui/**/*.{ts,tsx}"],

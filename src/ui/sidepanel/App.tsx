@@ -1,14 +1,29 @@
-import { PRODUCT_NAME } from "../shared/product";
-
-// TODO(copy): no bank string fits a placeholder side panel; replace with the
-// real panel on its feature day. Not shipped to users in this form.
-const PLACEHOLDER_LINE = "Side panel placeholder (Day 05 scaffold).";
+/**
+ * The side panel (F-009, PANEL_SPEC §4). Exactly one view renders, chosen from the
+ * snapshot alone; the panel holds no per-tab state and reads no tab (FR-P2).
+ */
+import { format } from "../../core/messages";
+import { useSnapshot } from "../shared/snapshot";
+import { Page } from "./parts";
+import { SessionViews } from "./Session";
+import { SetUp } from "./SetUp";
 
 export function App() {
-  return (
-    <main>
-      <h1>{PRODUCT_NAME}</h1>
-      <p>{PLACEHOLDER_LINE}</p>
-    </main>
-  );
+  const state = useSnapshot();
+
+  // §4.0: the heading and nothing else, so the empty state never flashes before the
+  // first read has completed.
+  if (state.kind === "loading") return <Page heading={format("panel.loading")} />;
+  // §4.6: no controls, because a panel that cannot read the session cannot honestly
+  // offer to change it.
+  if (state.kind === "unavailable") return <Page heading={format("panel.unavailable")} />;
+
+  const snapshot = state.snapshot;
+  const session = snapshot?.session ?? null;
+  // ENDING never reaches a page (the builder publishes `session: null` for it); if one
+  // ever did, it is not a session the panel can act on.
+  if (snapshot === null || session === null || session.state === "ENDING") {
+    return <SetUp activeTaskLabel={session?.taskLabel} />;
+  }
+  return <SessionViews snapshot={{ ...snapshot, session }} />;
 }

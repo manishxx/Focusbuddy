@@ -114,7 +114,7 @@ type UiSnapshot = {
     awaySince?: number;                    // v1.1: start of the absence that caused an auto-pause (for "away for about N min")
     taskLabel: string; objective: string; nextStep?: string;
     plannedMin: number;
-    endsAt: number;                        // pages compute remaining time; frozen while PAUSED
+    endsAt: number;                        // an absolute instant, meaningful only at `at` (see below)
     pausedAt?: number; breakEndsAt?: number;
     mode: "gentle" | "adaptive" | "strict";
     attention: "ACTIVE_INPUT" | "IDLE" | "LOCKED" | "BROWSER_UNFOCUSED";
@@ -128,6 +128,19 @@ type UiSnapshot = {
   lastSummaryId?: string;
 };
 ```
+
+**`endsAt` while the session clock is stopped (corrected Day 13, D-055).** This field said "frozen
+while PAUSED". It is not frozen: it is an absolute instant computed at publish time, and a pause
+republishes nothing, because the snapshot goes out only when its content changes. So `endsAt - now`
+keeps shrinking while the session is frozen — a page left open across a ten-minute pause rendered
+"15 min left" for a session stopped at 25.
+
+A page that needs remaining time must therefore use, for `PAUSED`, `endsAt - pausedAt`, which are two
+fields of the same snapshot and need no clock. **`ON_BREAK` has the same defect and no equivalent
+pair**: `endsAt()` returns `now + remaining` for every state but `PAUSED`, so a break's `endsAt`
+decays between publishes and cannot be repaired from the snapshot alone. No surface shows remaining
+time during a break today (the break view shows the break's end time), and the first one that needs to
+must fix this in the builder rather than in a view.
 
 ## 7. Versioning
 

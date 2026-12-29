@@ -344,6 +344,7 @@ counts by hand. Day-28 beta targets:
 | OQ-6 | Default mode at first run: Gentle (proposed) or ask during onboarding? **Resolved Day 04 (D-018): ask, with Gentle pre-selected.** | UX review | Day 4 |
 | OQ-7 | Does a notification click count as a user gesture for `sidePanel.open()`? (Reviewer unsure.) | Architect | Day 2 spike |
 | OQ-8 | Side-panel behaviour for incognito windows in spanning mode. | Architect | Day 2 spike |
+| OQ-9 | Recovery's "the page you came back to" line is built in the service worker from a live tab title, but the UI snapshot deliberately carries no titles or URLs, so the panel cannot render it. Is a title-free channel for that one line worth designing, and under what approval gate? Raised Day 13 (PANEL_SPEC §6). | Architect | Before the day that owns recovery UI |
 
 ---
 

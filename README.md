@@ -5,10 +5,13 @@ executive function to start tasks, notice when they drift, and get back to them.
 It is a Chrome extension (Manifest V3). It works offline, keeps data on your device,
 and uses AI only if you turn it on.
 
-> **Status:** Day 9 of a 30-day V1 programme. Working so far: storage, the session state machine,
-> the sentence parser, and activity monitoring. Nothing is judged as relevant or distracting yet
-> (the classifier is Day 11) and there is no user interface yet (Day 13), so there is still nothing
-> useful to install. See [project-management/CURRENT_STATE.md](project-management/CURRENT_STATE.md).
+> **Status:** Day 13 of a 30-day V1 programme. Working so far: storage, the session state machine,
+> the sentence parser, activity monitoring, the rule-based relevance classifier, drift detection
+> with its session summary, and — as of today — the side panel, which is the first part you can
+> actually look at. **Nothing interrupts you yet**: drift is noticed and recorded, and the
+> intervention policy that would say something about it is Day 15. There is still no settings
+> screen and no end-of-session screen, so it is not yet useful to install.
+> See [project-management/CURRENT_STATE.md](project-management/CURRENT_STATE.md).
 
 Focus Buddy is not a medical device and does not diagnose or treat ADHD.
 
