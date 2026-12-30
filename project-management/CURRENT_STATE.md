@@ -13,7 +13,7 @@
 | Current Git branch | `feat/day-15-alerts` (Day 14 work came from `feat/day-14-integration`) |
 | Last successful commit | `e4c1900` Merge Day 14: integration review and the scripted study session (feature commit `e21765f`) |
 | Previous note | Day 07 commit, the commit that last changed this file (`git log -1 -- project-management/CURRENT_STATE.md`) |
-| GitHub sync status | Day 15 pending push at the time of writing; Day 14's state was `main` and `feat/day-14-integration` pushed, Actions run #12 on `e4c1900` success via the REST API. `gh` is still not installed |
+| GitHub sync status | `main` and `feat/day-15-alerts` pushed to `origin`, confirmed with `git ls-remote` (`main` at `07d4a34`). GitHub Actions on `main`: **run #14 on 07d4a34 success**, checked through the REST API (runs #12 and #13 also success). `gh` is still not installed |
 | Required next action | Day 16 (the Strict in-page overlay), and with it the two Day 15 carry-overs that need a data-model decision. The owner has asked the programme to keep running without waiting for a `continue` between days |
 
 ## Environment facts (checked 2026-11-14/15)
