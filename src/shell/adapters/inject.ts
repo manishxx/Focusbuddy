@@ -30,9 +30,26 @@ export type InjectTarget = {
   internal: boolean;
 };
 
-export type InjectError = "not_hardened" | "forbidden_target" | "permission_missing" | "failed";
+export type InjectError = "not_hardened" | "forbidden_target" | "permission_missing" | "failed" | "not_mounted";
 
 export type InjectResult = { ok: true; documentId?: string } | { ok: false; error: InjectError };
+
+/**
+ * Call 2 of API_CONTRACTS §4: the config is **assigned** to the setter `overlay.js` defined
+ * on `document` in the isolated world. This function is serialised by Chrome and evaluated
+ * in the page, so it may close over nothing at all — every name in it is a global of the
+ * target or a literal. `"no_overlay"` means call 1's file is not in this document, which is
+ * what a navigation between the two calls looks like from here (T9).
+ *
+ * The property name is written as a literal on purpose: it is the one place the two halves
+ * of the protocol have to agree, and a shared constant would not survive serialisation.
+ */
+export function applyOverlayConfig(config: unknown): "ok" | "no_overlay" {
+  const doc: object = document;
+  if (!("fbOverlayConfig" in doc)) return "no_overlay";
+  doc.fbOverlayConfig = config;
+  return "ok";
+}
 
 export type InjectDeps = {
   /** `readyHardened` from sw.ts: true only when the access level was applied. */
@@ -41,39 +58,64 @@ export type InjectDeps = {
   contains: (origin: string) => Promise<boolean>;
   /** chrome.scripting.executeScript with files, isolated world, top frame. */
   executeFiles: (tabId: number, files: readonly string[]) => Promise<readonly { documentId?: string }[]>;
+  /**
+   * Call 2 (API_CONTRACTS §4.4): `func` + `args`, isolated world, targeted at the
+   * `documentId` call 1 returned. Absent means the two-call injection is not available on
+   * this build and `configure` answers `failed` rather than pretending.
+   */
+  executeConfig?: (tabId: number, documentId: string, config: unknown) => Promise<readonly { result?: unknown }[]>;
   diag?: (code: string) => void;
 };
 
 export interface Injector {
   inject(target: InjectTarget, files: readonly string[]): Promise<InjectResult>;
+  /**
+   * Call 2 of the overlay protocol: hands the overlay its `{nonce, interventionId, …}`.
+   * The three guards run again — `permissions.contains` is checked per intervention and
+   * never cached (OVERLAY_SPEC §3), and a permission revoked between the two calls must
+   * stop the second one.
+   */
+  configure(
+    target: InjectTarget,
+    documentId: string,
+    config: unknown,
+  ): Promise<{ ok: true } | { ok: false; error: InjectError }>;
 }
 
 export function createInjector(deps: InjectDeps): Injector {
   const diag = deps.diag ?? ((): void => undefined);
+
+  /** The three guards, in order (see the header). `null` means every one of them passed. */
+  async function guards(target: InjectTarget, emptyPayload: boolean): Promise<InjectError | null> {
+    // 1. R7: never before hardening has resolved successfully.
+    let hardened = false;
+    try {
+      hardened = await deps.readyHardened;
+    } catch {
+      hardened = false;
+    }
+    if (!hardened) return "not_hardened";
+    // 2. Never into a page we are not allowed to touch.
+    if (target.incognito || target.excluded || target.internal) return "forbidden_target";
+    if (emptyPayload || target.origin === "") return "forbidden_target";
+    // 3. The optional host permission, checked rather than assumed.
+    let allowed = false;
+    try {
+      allowed = await deps.contains(target.origin);
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      diag(DIAG_NO_PERMISSION);
+      return "permission_missing";
+    }
+    return null;
+  }
+
   return {
     async inject(target, files) {
-      // 1. R7: never before hardening has resolved successfully.
-      let hardened = false;
-      try {
-        hardened = await deps.readyHardened;
-      } catch {
-        hardened = false;
-      }
-      if (!hardened) return { ok: false, error: "not_hardened" };
-      // 2. Never into a page we are not allowed to touch.
-      if (target.incognito || target.excluded || target.internal) return { ok: false, error: "forbidden_target" };
-      if (files.length === 0 || target.origin === "") return { ok: false, error: "forbidden_target" };
-      // 3. The optional host permission, checked rather than assumed.
-      let allowed = false;
-      try {
-        allowed = await deps.contains(target.origin);
-      } catch {
-        allowed = false;
-      }
-      if (!allowed) {
-        diag(DIAG_NO_PERMISSION);
-        return { ok: false, error: "permission_missing" };
-      }
+      const refused = await guards(target, files.length === 0);
+      if (refused !== null) return { ok: false, error: refused };
       try {
         const results = await deps.executeFiles(target.tabId, files);
         const documentId = results[0]?.documentId;
@@ -82,6 +124,30 @@ export function createInjector(deps: InjectDeps): Injector {
         // A Chrome error string can embed the URL, so only a code is recorded (T17).
         diag(DIAG_FAILED);
         return { ok: false, error: "failed" };
+      }
+    },
+
+    async configure(target, documentId, config) {
+      const refused = await guards(target, documentId === "");
+      if (refused !== null) return { ok: false, error: refused };
+      const run = deps.executeConfig;
+      if (run === undefined) {
+        diag(DIAG_FAILED);
+        return { ok: false, error: "failed" };
+      }
+      try {
+        const results = await run(target.tabId, documentId, config);
+        // T9: the document the config landed in is the document call 1 returned, or there
+        // is no overlay in it — a navigation in the window between the two calls.
+        if (results[0]?.result !== "ok") {
+          diag(DIAG_FAILED);
+          return { ok: false, error: "not_mounted" };
+        }
+        return { ok: true };
+      } catch {
+        // Chrome rejects when the document is gone: the same race, seen from the other side.
+        diag(DIAG_FAILED);
+        return { ok: false, error: "not_mounted" };
       }
     },
   };
@@ -115,6 +181,15 @@ export function chromeInjectDeps(readyHardened: Promise<boolean>, diag?: (code: 
       chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         files: [...files],
+        world: "ISOLATED",
+      }),
+    // API_CONTRACTS §4.4: `documentIds`, not `frameIds` — targeting the document call 1
+    // returned is what makes a navigation between the two calls fail call 2 (T9).
+    executeConfig: (tabId, documentId, config) =>
+      chrome.scripting.executeScript({
+        target: { tabId, documentIds: [documentId] },
+        func: applyOverlayConfig,
+        args: [config],
         world: "ISOLATED",
       }),
     ...(diag !== undefined && { diag }),

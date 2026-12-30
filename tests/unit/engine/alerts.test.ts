@@ -19,6 +19,7 @@ import { createResponder } from "../../../src/shell/messaging/respond";
 import { createRouter } from "../../../src/shell/messaging/router";
 import { runMuteAndPause, SHORTCUT_NOTIFICATION_ID } from "../../../src/shell/messaging/shortcut";
 import type { ActiveState, InterventionRecord } from "../../../src/core/types";
+import { ALL_CHANNELS, DAY15_CHANNELS, DAY16_CHANNELS } from "../policy/helpers";
 import {
   command,
   engineFor,
@@ -336,8 +337,15 @@ describe("§0 / D-067 the clamp is visible", () => {
     const r = await rig({}, "strict");
     // Before any drift at all: the notice does not wait for a clamp that never comes —
     // Strict's first alert is level 1, which this build can deliver.
+    //
+    // D-098: *which* sentence this set earns is `ladderNotice`'s to choose, and with the
+    // default set (no sound, no overlay) and the overlay preference off it is the one the
+    // user can act on — turning full-page reminders on brings rung 3 back, while the sound
+    // not existing in this version is nothing they can do anything about. What D-067 is
+    // about, and what this test is about, is that they are told **before** the first
+    // check-in rather than after it.
     expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
-    expect(r.snapshot()?.notices.map((n) => n.code)).toContain("alert_channel_unavailable");
+    expect(r.snapshot()?.notices.map((n) => n.code)).toContain("overlay_disabled");
   });
 
   it("a Gentle session is not told anything of the sort", async () => {
@@ -347,25 +355,130 @@ describe("§0 / D-067 the clamp is visible", () => {
   });
 
   it("a build that can deliver the whole ladder raises no notice", async () => {
-    const r = await rig({ maxAlertLevel: 3 }, "strict");
+    const r = await rig({ deliverableChannels: () => ALL_CHANNELS }, "strict");
     await drift(r);
     expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("alert_channel_unavailable");
   });
 
+  it("a build with the overlay and no sound raises nothing at session start: the top rung is reachable", async () => {
+    // ADR-0009 keeps `ladderCapped` about the **top rung**. Day 16's set reaches level 3,
+    // so the ladder is not capped at session start even though its level 2 will clamp —
+    // which is why this case needs the second, clamp-driven raise site below (D-087).
+    const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict");
+    await drift(r);
+    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("alert_channel_unavailable");
+  });
+
+  /**
+   * **D-087.** This is the assertion that was pinned the wrong way round and is now flipped.
+   *
+   * ALERT_SPEC §3 has said since Day 15 that the shell raises `alert_channel_unavailable`
+   * on a clamp, and nothing ever did: the single raise site asked `ladderCapped`, which is
+   * about the top rung only. With Day 16's set a Strict user gets notification →
+   * notification → overlay, `ladderCapped` is false throughout, and the middle check-in —
+   * the one that decided level 2 and delivered level 1 — went unexplained.
+   */
+  it("a clamped delivery raises the notice, where the session-start check never would", async () => {
+    const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict");
+    await drift(r);
+    // The first alert is level 1, decided and delivered: no clamp, and nothing to say.
+    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("alert_channel_unavailable");
+    // The repeat decides level 2, which names the sound this set has not, and is delivered
+    // at level 1 with `clampedFrom: 2`.
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    expect((await r.records()).map((x) => x.level)).toEqual([1, 1]);
+    expect(
+      r.snapshot()?.notices.map((n) => n.code),
+      "the check-in that did not escalate must say why",
+    ).toContain("alert_channel_unavailable");
+  });
+
+  it("an unclamped delivery raises nothing: the notice follows the clamp and not the alert", async () => {
+    // The mirror image. A set that can deliver every rung never clamps, so a Strict
+    // episode runs to its top rung in silence as far as the panel is concerned.
+    const r = await rig({ deliverableChannels: () => ALL_CHANNELS }, "strict");
+    await drift(r);
+    for (let i = 0; i < 2; i += 1) {
+      r.h.clock.advance(6 * MINUTE);
+      expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+      await r.drain();
+    }
+    expect((await r.records()).map((x) => x.level)).toEqual([1, 2, 3]);
+    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("alert_channel_unavailable");
+  });
+
+  it("D-101: one ladder, one sentence — the clamp is silent while one already stands", async () => {
+    // Day 15's set makes both sites fire — `ladderCapped` at every input, and the clamped
+    // repeat at level 2 — and since D-098 they would not say the same thing. The
+    // session-start site sees the whole ladder (sound and overlay missing) and picks the
+    // actionable sentence, `overlay_disabled`; the clamp site sees rung 2 alone, where only
+    // the sound is missing, and its sentence names a channel this version does not have.
+    //
+    // D-101: the second one does not go out. The rule is "has anything been said about this
+    // ladder", not "was it `alert_channel_unavailable`", so it still holds when Day 17 adds
+    // the sound and the actionable gap moves. The `at` of the sentence that did go out —
+    // the instant the user could still act on by changing mode — never moves either.
+    const r = await rig({ deliverableChannels: () => DAY15_CHANNELS }, "strict");
+    await drift(r);
+    const first = r.snapshot()?.notices.filter((n) => n.code === "overlay_disabled") ?? [];
+    expect(first, "the session-start site, before any check-in").toHaveLength(1);
+    const at = first[0]?.at;
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
+    expect(
+      codes.filter((c) => c === "overlay_disabled"),
+      "no second copy of the first sentence",
+    ).toHaveLength(1);
+    expect(codes, "the clamp has nothing to add: this ladder has been spoken for").not.toContain(
+      "alert_channel_unavailable",
+    );
+    const again = r.snapshot()?.notices.filter((n) => n.code === "overlay_disabled") ?? [];
+    expect(again[0]?.at, "the earlier, more useful instant is the one that stands").toBe(at);
+  });
+
+  it("D-101 does NOT silence the clamp when nothing has been said yet (the D-087 path)", async () => {
+    // **The case the suppression must not break, and the reason the clamp site exists.**
+    // Day 16's set delivers the top rung, so `ladderCapped` is false, no session-start
+    // notice is ever raised, and nothing is standing when the rung-2 clamp runs. The
+    // check-in that decided level 2 and delivered level 1 must still say why.
+    const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict");
+    await drift(r);
+    expect(
+      r.snapshot()?.notices.map((n) => n.code),
+      "nothing is standing: the top rung is reachable",
+    ).not.toContain("overlay_disabled");
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    expect((await r.records()).map((x) => x.level)).toEqual([1, 1]);
+    expect(
+      r.snapshot()?.notices.map((n) => n.code),
+      "the clamp still speaks when it is the only voice",
+    ).toContain("alert_channel_unavailable");
+  });
+
   it("the notice is raised once, however many inputs pass", async () => {
+    // The session-start site runs on **every** input, which is what makes it survive a
+    // worker restart; `addNotice` being keyed by code is what stops that from becoming a
+    // stream of notices. With the default set and the overlay off, the sentence it raises
+    // is `overlay_disabled` (D-098); the idempotence under test is the same either way.
     const r = await rig({}, "strict");
     await drift(r);
     for (let i = 0; i < 3; i += 1) {
       r.h.clock.advance(MINUTE);
       await r.engine.enqueue({ kind: "tick" });
     }
-    const codes = r.snapshot()?.notices.filter((n) => n.code === "alert_channel_unavailable") ?? [];
+    const codes = r.snapshot()?.notices.filter((n) => n.code === "overlay_disabled") ?? [];
     expect(codes).toHaveLength(1);
     // And not once per snapshot either: no snapshot ever published carried it twice, and
     // its `at` never moved, so it is one notice and not a stream of them.
     const ats = new Set<number>();
     for (const snap of r.ports.snapshot.published) {
-      const mine = snap.notices.filter((n) => n.code === "alert_channel_unavailable");
+      const mine = snap.notices.filter((n) => n.code === "overlay_disabled");
       expect(mine.length).toBeLessThanOrEqual(1);
       for (const n of mine) ats.add(n.at);
     }
@@ -659,12 +772,22 @@ describe("a restarted worker", () => {
     expect(published?.session?.checkIn).toBeDefined();
     // A new engine over the same storage, seeded from the snapshot the old one published
     // (the `lastSummaryId` mechanism). The notification is still on screen and its two
-    // buttons must still name the right intervention...
+    // buttons must still name the right intervention — which after D-079 they do by
+    // reading storage, not this worker's memory.
+    //
+    // This assertion does **not** cover the seeding of the in-memory handle, and nothing
+    // can: D-083 removed the memory accessor, which was the only surface that ever
+    // reported a *seeded* handle, and D-097 then removed the seeding itself, because the
+    // snapshot gate four lines below filters every seeded value out by design. Resolution
+    // is from storage, so this passes whichever way the worker's memory went.
     const ports = fakePorts();
     ports.snapshot.stored = published;
     const restarted = engineFor(r.h, ports);
     expect((await restarted.enqueue({ kind: "startup" })).ok).toBe(true);
-    expect(restarted.currentCheckIn()?.interventionId).toBe(published?.session?.checkIn?.interventionId);
+    expect(await restarted.checkInForNotification(notificationIds(r.sessionId).alert)).toEqual({
+      interventionId: published?.session?.checkIn?.interventionId,
+      level: 1,
+    });
     // ...while the panel is offered no id at all, because the episode that id belongs to
     // cannot be read back from a snapshot. The panel still shows the action set, and
     // "Back to task" still goes back — through `recovery.focusLastTab`, because
@@ -679,11 +802,6 @@ describe("a restarted worker", () => {
     expect(republished?.session).toBeDefined();
     expect(republished?.session?.taskLabel).toBe("Write report");
     expect(republished?.session?.checkIn).toBeUndefined();
-  });
-
-  it("knows of no check-in before it has delivered one", async () => {
-    const r = await rig();
-    expect(r.engine.currentCheckIn()).toBeUndefined();
   });
 });
 
@@ -700,9 +818,10 @@ describe("D-079 a check-in stays answerable after the worker that created it die
     const [record] = await r.records();
     const alertId = notificationIds(r.sessionId).alert;
     const { engine } = restart(r);
-    // The defect in one line: the in-memory handle is empty, so the old listener
-    // returned early and the user's press did nothing at all.
-    expect(engine.currentCheckIn()).toBeUndefined();
+    // The defect in one line: this engine has delivered nothing, so the in-memory handle
+    // the old listener read was empty, it returned early, and the user's press did
+    // nothing at all. Storage is the only place the answer still exists here — the
+    // memory accessor that used to be asserted empty on this line went with D-083.
     expect(await engine.checkInForNotification(alertId)).toEqual({ interventionId: record?.id, level: 1 });
   });
 
@@ -777,6 +896,12 @@ describe("D-079 a check-in stays answerable after the worker that created it die
     // new session a check-in, so `null` came back from "there is no record" rather than
     // from "this notification is not yours", and deleting the scoping did not fail it.
     const nextRig = rigOver(r.h, r.ports, r.engine, nextId);
+    // ADR-0010: `lastDeliveredAt` is now carried into a new session from the hour before
+    // it, so this new session begins **inside** the previous one's cooldown and its first
+    // drift is silent. Past the gentle cooldown it delivers again. Before ADR-0010 the
+    // cooldown died with the session and no wait was needed; this line is the behaviour
+    // change, and the test's own subject — notification scoping — is untouched by it.
+    r.h.clock.advance(16 * MINUTE);
     await drift(nextRig);
     const [current] = await nextRig.records();
     expect(current).toBeDefined();
@@ -931,14 +1056,18 @@ describe("the policy the shell actually wires", () => {
     // produced, at the instant it stood at. These are the three assertions that bite:
     //  - escalation: a ladder that never escalated would answer level 1 here;
     //  - the clamp: a build that dropped it would answer level 2 with no `clampedFrom`;
-    //  - the ceiling: `maxLevel` omitted is `DELIVERABLE_LEVEL_TODAY`, and a ceiling
-    //    raised past the channels that exist would let level 2 through.
+    //  - the channel set: a set naming channels this build has not would let level 2 or
+    //    level 3 through.
     const when = r.h.clock.now() + 6 * MINUTE;
-    expect(decideAlert(afterSecond as ActiveState, prefs, when, { newId: () => "probe", maxLevel: 3 })).toMatchObject({
+    expect(
+      decideAlert(afterSecond as ActiveState, prefs, when, { newId: () => "probe", channels: ALL_CHANNELS }),
+    ).toMatchObject({
       kind: "deliver",
       level: 3,
     });
-    expect(decideAlert(afterSecond as ActiveState, prefs, when, { newId: () => "probe" })).toMatchObject({
+    expect(
+      decideAlert(afterSecond as ActiveState, prefs, when, { newId: () => "probe", channels: DAY15_CHANNELS }),
+    ).toMatchObject({
       kind: "deliver",
       level: 1,
       clampedFrom: 3,
@@ -966,17 +1095,19 @@ describe("the policy the shell actually wires", () => {
     expect(await r.records()).toHaveLength(3);
     const exhausted = await r.state();
     expect(exhausted?.drift.phase).toBe("DRIFTED");
-    expect(decideAlert(exhausted as ActiveState, prefs, r.h.clock.now(), { newId: () => "probe" })).toEqual({
+    expect(
+      decideAlert(exhausted as ActiveState, prefs, r.h.clock.now(), { newId: () => "probe", channels: DAY15_CHANNELS }),
+    ).toEqual({
       kind: "silent",
       reason: "episode_repeats",
     });
   });
 
-  it("a build whose ceiling is the whole ladder delivers the rungs unclamped", async () => {
+  it("a build that can deliver the whole ladder delivers the rungs unclamped", async () => {
     // The mirror image, so the clamp above cannot be mistaken for "Strict delivers level
-    // 1 always". Same session, same ticks, ceiling raised to 3 the one way the shell
-    // allows: Day 16 and Day 17 will raise it here and nowhere else.
-    const r = await rig({ maxAlertLevel: 3 }, "strict");
+    // 1 always". Same session, same ticks, the whole set the one way the shell allows:
+    // Day 17 closes the gap here and nowhere else.
+    const r = await rig({ deliverableChannels: () => ALL_CHANNELS }, "strict");
     await drift(r);
     r.h.clock.advance(6 * MINUTE);
     expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
@@ -986,5 +1117,49 @@ describe("the policy the shell actually wires", () => {
     await r.drain();
     expect((await r.records()).map((x) => x.level)).toEqual([1, 2, 3]);
     expect((await r.state())?.policy.level).toBe(3);
+  });
+
+  /**
+   * ADR-0009's Strict walk-through, end to end through the shell: "Alert 1 → notification.
+   * Alert 2 → notification again, recorded as level 1 with `clampedFrom: 2`. Alert 3 → the
+   * overlay." The records read **1, 1, 3**, which is the shape no integer ceiling could
+   * produce: 1 would have given 1, 1, 1 and 3 would have given 1, 2, 3.
+   */
+  it("Day 16's set delivers 1, 1, 3 — the non-contiguous ladder, through the whole shell", async () => {
+    const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict");
+    await drift(r);
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    const levels = (await r.records()).map((x) => x.level);
+    expect(levels, "an integer ceiling could only ever produce 1,1,1 or 1,2,3").toEqual([1, 1, 3]);
+    expect((await r.state())?.policy.level).toBe(3);
+  });
+
+  /**
+   * The per-intervention half of ADR-0009: the set is asked afresh for every decision, so
+   * an overlay the user switches off between two check-ins stops being delivered. An
+   * engine that captured the set once at `createEngine` would still deliver level 3 here.
+   */
+  it("asks for the channels on every decision, so an overlay withdrawn mid-session is not used", async () => {
+    let overlay = true;
+    const r = await rig({ deliverableChannels: () => (overlay ? DAY16_CHANNELS : DAY15_CHANNELS) }, "strict");
+    await drift(r);
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    // The user turns the overlay off, or the host permission is revoked, before repeat 2.
+    overlay = false;
+    r.h.clock.advance(6 * MINUTE);
+    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+    await r.drain();
+    const records = await r.records();
+    expect(
+      records.map((x) => x.level),
+      "a cached set would have delivered level 3 here",
+    ).toEqual([1, 1, 1]);
   });
 });

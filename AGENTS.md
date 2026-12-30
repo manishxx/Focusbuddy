@@ -27,3 +27,15 @@ Never claim that a specific version ran unless the tooling reports it.
 7. Conventional Commits. Never force-push or rewrite history. Never push broken code to `main`.
 8. No new paid services or API usage without the owner's explicit approval (standing decision D-003).
 9. Privacy: no keylogging, no page content, no covert monitoring, no secrets in the bundle.
+
+## Formatting while others are working
+`npm run format` is `prettier --write .` — a repo-wide **writer**. While any other agent is
+editing the tree, it can rewrite a file mid-edit, which is rule 4's collision by another
+route. So:
+
+- While parallel work is in flight, format **only your own files**: `npx prettier --write <paths>`.
+- `npm run format` is for a tree nobody else is in.
+- `npm run format:check` and `npm run ci` stay repo-wide: a gate should see everything.
+
+This rule exists because the architect broke it repeatedly before an implementer pointed it
+out (D-089).

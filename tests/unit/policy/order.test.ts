@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { decideAlert } from "../../../src/core/policy";
 import type { SilenceReason } from "../../../src/core/policy";
 import type { ActiveState } from "../../../src/core/types";
-import { EPISODE, MIN, T0, ids, pending, prefs, state } from "./helpers";
+import { DAY15_CHANNELS, EPISODE, MIN, T0, ids, pending, prefs, state } from "./helpers";
 
 const SPEC_ORDER: readonly SilenceReason[] = [
   "not_active",
@@ -47,7 +47,7 @@ function allWrong(relax: number): ActiveState {
   });
 }
 
-const decide = (st: ActiveState) => decideAlert(st, P, NOW, { newId: ids().newId });
+const decide = (st: ActiveState) => decideAlert(st, P, NOW, { newId: ids().newId, channels: DAY15_CHANNELS });
 
 describe("§2.1 the order of the checks", () => {
   it("reports each reason in the spec's order as the conditions are relaxed one at a time", () => {

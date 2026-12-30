@@ -14,7 +14,14 @@ import { isPlainObject } from "../../core/storage/validate";
  * `intervention.respond` answers a waiting check-in (FR-I5). Both are implemented in the
  * router, so the panel may name them.
  */
-export type PanelCommandType = SessionCommandType | "parse.intent" | "intervention.respond" | "recovery.focusLastTab";
+export type PanelCommandType =
+  | SessionCommandType
+  | "parse.intent"
+  | "intervention.respond"
+  | "recovery.focusLastTab"
+  /** Day 16: the options page reads and writes `prefs.overlay` (FR-H1, OVERLAY_SPEC §3). */
+  | "prefs.get"
+  | "prefs.update";
 
 /** A reply with `ok: false`, carrying the contract's error code and nothing else. */
 export class CommandError extends Error {

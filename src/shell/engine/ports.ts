@@ -5,6 +5,7 @@
  */
 import type { UiSnapshot } from "../../core/session";
 import type { IdleStateName } from "../../core/types";
+import type { OverlayRefusal } from "../adapters/overlay";
 
 export type AlarmSpec = { when: number } | { periodMin: number };
 
@@ -89,6 +90,26 @@ export interface PermissionsPort {
   hasHostPermission(): Promise<boolean>;
 }
 
+/**
+ * Why no overlay was shown (OVERLAY_SPEC §2). The adapter's own `OverlayRefusal`, imported
+ * as a type so the engine keeps no runtime dependency on the adapter: the engine's business
+ * with the overlay is one call and five possible answers, two of which are a notice the
+ * panel has rendered since Day 13 and nothing has ever raised (D-094).
+ */
+export type OverlayShowResult = { ok: true } | { ok: false; refusal: OverlayRefusal };
+
+/**
+ * The Strict overlay, as the effect runner needs it (D-093).
+ *
+ * The request is a level-3 intervention and the tab its drift is about, and nothing else:
+ * the countdown and every string belong to the shell, which owns the preferences and the
+ * message bank (ADR-0007). `show` resolves for every refusal it can name rather than
+ * throwing, so a refusal is a result and only a crash is an error.
+ */
+export type OverlayPort = {
+  show(request: { interventionId: string; tabId: number; taskLabel: string }): Promise<OverlayShowResult>;
+};
+
 export type EffectPorts = {
   alarms: AlarmsPort;
   notifications: NotificationsPort;
@@ -96,6 +117,13 @@ export type EffectPorts = {
   snapshot: SnapshotPort;
   /** Optional: absent means a recovery falls through to the objective (no title read). */
   tabs?: TabTitlePort;
+  /**
+   * Optional: absent means a level-3 decision delivers its notification and no overlay —
+   * every build before Day 16, and every test that is not about the overlay. The record
+   * then names the channels that ran and claims no `"overlay"`, which is the honest answer
+   * rather than a special case (D-088).
+   */
+  overlay?: OverlayPort;
 };
 
 /** The extra ports only the delete-all flow needs (all optional: absent = skipped). */

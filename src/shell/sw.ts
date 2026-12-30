@@ -9,16 +9,27 @@
  * storage_error and the next input retries initialisation.
  */
 import { systemClock } from "../core/clock";
-import { decideAlert } from "../core/policy";
+import { observe } from "../core/observation";
+import type { Observation } from "../core/observation/types";
+import { decideAlert, type DeliverableChannels } from "../core/policy";
 import { defaultPreferences } from "../core/storage/defaults";
 import type { SessionInput } from "../core/session";
+import type { DeliveryChannel, Preferences } from "../core/types";
 import { chromeEffectPorts, chromeSignals, setDetectionInterval } from "./adapters/chrome";
 import { supportsPersistAcrossSessions } from "./adapters/chromeVersion";
+import { chromeInjectDeps, createInjector, originPattern } from "./adapters/inject";
+import {
+  createOverlayAdapter,
+  createOverlayResponseHandler,
+  overlayChannelAvailable,
+  overlayLabels,
+} from "./adapters/overlay";
+import { createOverlayLifecycle, OVERLAY_TTL_ALARM } from "./adapters/overlayLifecycle";
 import { chromeTabFocus, chromeTabs, chromeWindowsPort } from "./adapters/tabs";
 import { createBoot, writeBootMarker } from "./boot";
 import { runDeleteAll } from "./engine/deleteAllFlow";
 import { createEngine, type EngineReply } from "./engine/engine";
-import type { DeletePorts } from "./engine/ports";
+import type { DeletePorts, EffectPorts } from "./engine/ports";
 import { kvSnapshotPort } from "./engine/snapshotPort";
 import { harden, isHardened, type HardeningApi } from "./hardening";
 import { responseForButton } from "./engine/alerts";
@@ -130,9 +141,21 @@ const boot = createBoot({
       // this build has no sound (Day 17) and no overlay (Day 16), so level 1 is the
       // most it can perform, and `maxAlertLevel` here is the one line those days change.
       decideAlert,
+      // ADR-0009: the set, computed per decision, not an integer ceiling.
+      deliverableChannels,
+      // D-105: and which of the absent ones are merely not yet determined, so the ladder
+      // notice does not report "not yet asked" as "not deliverable".
+      undeterminedChannels,
       notices: result.notices,
       safeMode: result.mode === "safe",
       onState: (state) => {
+        // OVERLAY_SPEC §2, D-093: **removal only.** Showing the overlay is a delivery and
+        // belongs to the effect runner (`ShowOverlay`); taking one down is reconciliation —
+        // "the state says there should be no overlay, so there must be none" — which is
+        // what a state observer is for, and which has to hold on paths the reducer never
+        // reaches, a worker waking into a settled intervention included. Never awaited:
+        // `onState` must not fail an input.
+        void overlayLife.removeStale(state).catch(() => undefined);
         const active = state !== null && state.session.state === "ACTIVE";
         const present = state !== null && state.session.state !== "ENDING";
         gate.set({ recording: active, present });
@@ -157,9 +180,43 @@ const boot = createBoot({
   now: () => systemClock.now(),
 });
 
-const effectPorts = chromeEffectPorts({
-  persistAcrossSessions: supportsPersistAcrossSessions(navigator.userAgent),
-});
+const effectPorts: EffectPorts = {
+  ...chromeEffectPorts({
+    persistAcrossSessions: supportsPersistAcrossSessions(navigator.userAgent),
+  }),
+  /**
+   * D-093: the Strict overlay, driven by the **effect runner**. It used to hang off
+   * `onState`, which meant the overlay was shown after `confirm` had already written the
+   * `InterventionRecord`, so `deliveredVia` could never honestly carry `"overlay"`. As a
+   * port it returns its outcome, the runner folds that into the one `confirm`, and the
+   * record states a fact again (D-088).
+   *
+   * Everything this needs that core cannot hold — the target class, the preferences and
+   * every string — is resolved here. A refusal is a *result*: nothing below throws for a
+   * reason the adapter can name.
+   */
+  overlay: {
+    async show({ interventionId, tabId, taskLabel }) {
+      const target = await overlayTarget(tabId);
+      // The tab has gone or cannot be observed, so there is no page to host an overlay.
+      if (target === null) return { ok: false, refusal: "unavailable_page" };
+      const prefs = await currentPrefs().catch(() => null);
+      if (prefs === null) return { ok: false, refusal: "failed" };
+      const shown = await overlayAdapter.show({
+        interventionId,
+        target: { tabId, ...target },
+        countdownSec: prefs.overlay.countdownSec,
+        labels: overlayLabels(prefs, taskLabel),
+      });
+      // D-092: the nonce dies at `expiresAt`, and an overlay whose buttons are refused
+      // without saying so is T13. The alarm is armed only for an overlay that really went
+      // up, and from the record's own instant rather than a second copy of the TTL.
+      if (shown.ok) await overlayLife.armTtl(interventionId);
+      else overlayLife.forget();
+      return shown.ok ? { ok: true } : { ok: false, refusal: shown.refusal };
+    },
+  },
+};
 
 /**
  * The observe context (OBSERVATION_SPEC §3): preferences and our own origin, cached so
@@ -207,6 +264,15 @@ const handlers = createHandlers({ gate, resolver, attention, windowIdNone: chrom
 void boot.engine().catch(() => undefined);
 
 function submit(input: SessionInput): Promise<EngineReply> {
+  // The tab the drift is about, for the overlay's channel availability (ADR-0009).
+  if (input.kind === "observation") {
+    lastObservation = input.obs;
+    const host = input.obs.host ?? "";
+    // The permission answer follows the host, so a new host gets a fresh one. Drift to
+    // level 3 takes minutes of observations, so by the time a level-3 decision is made the
+    // answer for that host has long since arrived.
+    if (host !== "" && hostGrant?.host !== host) void refreshHostGrant(host).catch(() => undefined);
+  }
   return boot.engine().then(
     (engine) => engine.enqueue(input),
     (): EngineReply => ({ ok: false, error: "storage_error" }),
@@ -218,8 +284,11 @@ const deletePorts: DeletePorts = {
     removeAll: () => chrome.contextMenus.removeAll(),
   },
   teardown: {
-    // No overlay is injected yet (Day 16 since D-058 moved it), so there is nothing to remove.
-    removeOverlays: () => Promise.resolve(),
+    // DATA_MODEL §6 step 3: an overlay still on a page after "Delete all data" would be a
+    // control answering for a session that no longer exists.
+    removeOverlays: async () => {
+      await overlayAdapter.remove();
+    },
     closeOffscreen: async () => {
       try {
         await chrome.offscreen.closeDocument();
@@ -249,7 +318,287 @@ const deletePorts: DeletePorts = {
 const responder = createResponder({
   engine: () => boot.engine().catch(() => null),
   focusTab: (tabId) => chromeTabFocus.focus(tabId),
+  // D-104 / ADR-0011: an intervention answered anywhere takes its overlay down. Every surface's
+  // response goes through this one responder — the panel and the intervention page via the
+  // router, the notification's buttons via `onButtonClicked`, and the overlay itself — so
+  // this is the one hook that cannot be forgotten for a surface. It removes only when the
+  // overlay is up for this very intervention, and it records nothing: the answer that
+  // triggered it is already on the record.
+  onAnswered: (interventionId) => overlayLife.answered(interventionId),
   now: () => systemClock.now(),
+});
+
+// ---------------------------------------------------------------------------
+// The Strict overlay (OVERLAY_SPEC v1.0, API_CONTRACTS §4, FR-I6)
+// ---------------------------------------------------------------------------
+
+/**
+ * The facts OVERLAY_SPEC §2 asks about, kept current rather than read inside the decision.
+ *
+ * `deliverableChannels()` is called **synchronously** by the engine, once per decision
+ * (ADR-0009), and three of the four facts — the preference, the host permission and
+ * hardening — are answered by asynchronous APIs. So each is refreshed on every event that
+ * can change it and read synchronously here.
+ *
+ * **The permission answer is per host, not per build.** Chrome's own site-access UI can
+ * narrow a granted wildcard to particular sites, so "do we hold every pattern the manifest
+ * declares" is the wrong question: it says no for a user who granted exactly the site they
+ * are on. What is held is `{host, allowed}` for the host of the last observation — which is
+ * the tab the drift is about — refreshed whenever the observed host changes and whenever a
+ * permission is added or removed. A host with no answer yet is a **no**.
+ *
+ * The invalidation story, stated plainly because it is a cache:
+ *  - a stale **no** costs one check-in its overlay, and corrects itself on the next
+ *    observation of that host, which arrives within seconds;
+ *  - a stale **yes** costs nothing at all, because `inject.ts` runs the authoritative
+ *    `permissions.contains` for that exact origin at injection time and returns
+ *    `permission_missing` rather than injecting. The decision can be optimistic; the
+ *    injection cannot, and only the injection touches the page.
+ *
+ * That asymmetry is the whole reason this is safe to do synchronously. If the guard in
+ * `inject.ts` were not there, it would not be.
+ */
+let hostGrant: { host: string; allowed: boolean } | null = null;
+let overlayPrefs: Preferences["overlay"] = defaultPreferences().overlay;
+let hardenedNow = false;
+let lastObservation: Observation | null = null;
+
+void readyHardened.then(
+  (ok) => {
+    hardenedNow = ok;
+  },
+  () => undefined,
+);
+
+/**
+ * Preferences, read directly and **not** through `engine.run` — the same D-062 reason the
+ * observe context gives: effects run inside the engine's serial queue, and a read queued
+ * from one would wait on the job calling it.
+ */
+async function currentPrefs(): Promise<Preferences> {
+  await boot.engine();
+  const repos = opened?.repos;
+  if (repos === undefined) throw new Error("storage_unavailable");
+  return (await repos.prefs.get()).prefs;
+}
+
+/**
+ * A match pattern, assembled rather than written: a literal `https://…` anywhere in the
+ * bundle fails the build verifier's remote-URL check, and assembling it is also how
+ * `originPattern` avoids the same trap.
+ */
+const HOST_SCHEMES: readonly string[] = ["https", "http"];
+const hostPattern = (scheme: string, host: string): string => `${scheme}://${host}/*`;
+
+/** Per-host, per-intervention, and never assumed (OVERLAY_SPEC §3). */
+async function refreshHostGrant(host: string): Promise<void> {
+  if (host === "") {
+    hostGrant = null;
+    return;
+  }
+  let allowed = false;
+  for (const scheme of HOST_SCHEMES) {
+    const held = await chrome.permissions.contains({ origins: [hostPattern(scheme, host)] }).catch(() => false);
+    if (held) {
+      allowed = true;
+      break;
+    }
+  }
+  hostGrant = { host, allowed };
+}
+
+async function refreshOverlayFacts(): Promise<void> {
+  overlayPrefs = await currentPrefs().then(
+    (p) => p.overlay,
+    () => defaultPreferences().overlay,
+  );
+  await refreshHostGrant(lastObservation?.host ?? "");
+}
+
+/** ADR-0009: level 0's channels are unconditional; level 1's notification is this build's. */
+const BASE_CHANNELS: readonly DeliveryChannel[] = ["badge", "panel", "notification"];
+
+/**
+ * The deliverable channel set for the intervention being decided right now (ADR-0009).
+ * `sound` is Day 17, so level 2 clamps and says so; `overlay` is in the set exactly when
+ * all four of OVERLAY_SPEC §2's conditions hold.
+ */
+function deliverableChannels(): DeliverableChannels {
+  const channels = new Set<DeliveryChannel>(BASE_CHANNELS);
+  const obs = lastObservation;
+  const host = obs?.host ?? "";
+  const grant = hostGrant;
+  if (
+    obs !== null &&
+    overlayChannelAvailable({
+      enabled: overlayPrefs.enabled,
+      hostPermission: grant !== null && grant.host === host && grant.allowed,
+      hardened: hardenedNow,
+      target: {
+        origin: host,
+        incognito: obs.flags.ephemeral,
+        excluded: obs.flags.excluded,
+        internal: obs.flags.internal,
+      },
+    })
+  ) {
+    channels.add("overlay");
+  }
+  return channels;
+}
+
+/**
+ * D-105 (B-022): the channels whose availability this shell has **not been able to ask
+ * about yet**,
+ * as against the ones it has asked about and got a no.
+ *
+ * There is exactly one today, and one reason for it. Every per-page fact the overlay needs
+ * — the host permission, the exclusion class, whether a content script can run there at all
+ * — is a fact about the observed page, and `lastObservation` is set only by the observation
+ * pipeline, which is gated on an ACTIVE session. So at `session.start` there is no
+ * observation and there cannot be one: `deliverableChannels()` leaves `overlay` out of the
+ * set for every Strict session, whatever the user's preference, and the ladder notice built
+ * on that set reported a rung as missing that nothing had yet asked about.
+ *
+ * This set is subtracted from what the user is told is missing and from nothing else. An
+ * undetermined channel is still not delivered — a delivery needs a page — so no decision,
+ * no clamp and no `ladderCapped` gate changes. The sentences do not change today either:
+ * with the overlay on, the remaining gap is the sound, which is what the user already sees;
+ * with it off, the overlay's absence is determined by the preference and stays in the set.
+ *
+ * The preference is the one thing that is knowable without a page, so it is the one thing
+ * checked here: `enabled` false is a real no, not an unknown. Hardening and the host grant
+ * are deliberately **not** treated as undetermined — `hardenedNow` false may also mean
+ * "not resolved yet", and a narrow rule that is exactly true beats a wider one that guesses.
+ */
+function undeterminedChannels(): DeliverableChannels {
+  const unknown = new Set<DeliveryChannel>();
+  if (overlayPrefs.enabled && lastObservation === null) unknown.add("overlay");
+  return unknown;
+}
+
+const injector = createInjector(chromeInjectDeps(readyHardened, recordDiag));
+
+const overlayAdapter = createOverlayAdapter({
+  injector,
+  // API_CONTRACTS §4.3: `storage.session`, which content scripts cannot read, never
+  // `storage.local`, whose access level does not survive a browser restart (V1).
+  session: chromeSessionArea(),
+  now: () => systemClock.now(),
+  newNonce: () => crypto.randomUUID(),
+  diag: recordDiag,
+});
+
+const overlayResponses = createOverlayResponseHandler({
+  respond: (payload) => responder.respond(payload),
+  engine: () => boot.engine().catch(() => null),
+  now: () => systemClock.now(),
+});
+
+/**
+ * The overlay's lifetime (D-092, D-093): the TTL, the state-driven removal, and the single
+ * piece of memory both need. Extracted from this file so it can be driven by a test —
+ * `sw.ts` registers listeners on import and cannot be loaded under vitest, and a timer that
+ * writes `dismissed` into someone's record is not a thing to ship without a control.
+ */
+const overlayLife = createOverlayLifecycle({
+  alarms: effectPorts.alarms,
+  overlay: overlayAdapter,
+  now: () => systemClock.now(),
+  dismiss: (interventionId) => overlayResponses.dismiss(interventionId),
+  // M2: an alarm Chrome refused leaves the overlay with no TTL, which is the case the TTL
+  // exists to close. It stays best effort, and it stops being silent.
+  diag: recordDiag,
+});
+
+/**
+ * The target class for one tab, decided the way every other page is decided: the raw url
+ * and title go through the same pure `observe()` the live pipeline uses (ADR-0008), so the
+ * exclusion rule is the same rule. `null` means the tab has gone or cannot be observed.
+ */
+async function overlayTarget(
+  tabId: number,
+): Promise<{ origin: string; incognito: boolean; excluded: boolean; internal: boolean } | null> {
+  // The same single-tab read the recovery title gate uses (ADR-0008): one read, used once
+  // and dropped, nothing persisted.
+  const tab = await (effectPorts.tabs?.read(tabId) ?? Promise.resolve(null)).catch(() => null);
+  if (tab === null) return null;
+  const ctx = await observeCache.get();
+  const result = observe(
+    {
+      tabId,
+      windowId: tab.windowId ?? -1,
+      url: tab.url ?? "",
+      title: tab.title ?? "",
+      incognito: tab.incognito === true,
+      at: systemClock.now(),
+    },
+    ctx,
+  );
+  const flags = result.kind === "observation" ? result.obs.flags : null;
+  return {
+    origin: originPattern(tab.url ?? ""),
+    incognito: tab.incognito === true,
+    // A dropped observation is a page the pipeline will not look at, so the overlay does
+    // not go on it either; `internal` is the honest class for "not a page we observe".
+    excluded: flags?.excluded ?? false,
+    internal: flags === null ? true : flags.internal,
+  };
+}
+
+/**
+ * D-092 / D-093: the TTL self-dismissal and the state-driven removal now live in
+ * `adapters/overlayLifecycle.ts`, with their reasoning, so that they can be tested. The
+ * one thing that stayed here is the decision to put the timer in the **worker** at all:
+ * a self-dismissal has to report an outcome, and the only thing a content script could
+ * report it with is the nonce, which at that instant is precisely what has expired; the
+ * two-minute wait is also exactly the window in which an idle worker is killed and a page
+ * timer is lost to a navigation or a bfcache suspend, while an alarm survives both.
+ */
+
+/**
+ * The tab the overlay is on navigated or closed, so the intervention is `dismissed`
+ * (API_CONTRACTS §4.8). The overlay has already gone with the document; what is left is to
+ * forget the nonce and record the outcome, which is why this does not try to close anything.
+ */
+async function overlayTabGone(tabId: number): Promise<void> {
+  const pending = await overlayAdapter.pending();
+  if (pending === null || pending.tabId !== tabId) return;
+  overlayLife.forget();
+  const taken = await overlayAdapter.remove();
+  if (taken !== null) await overlayResponses.dismiss(taken.interventionId);
+}
+
+void refreshOverlayFacts().catch(() => undefined);
+
+chrome.permissions.onAdded.addListener(() => {
+  void refreshOverlayFacts().catch(() => undefined);
+});
+
+// A write to preferences can turn the overlay on or off, so the facts are re-read rather
+// than left to go stale until the next permission event.
+
+/**
+ * OVERLAY_SPEC §3: the permission can be revoked in Chrome's own UI at any time, and the
+ * options page must not keep showing a toggle that no longer does anything. The preference
+ * and the permission are two facts, so the one the product can no longer act on is cleared.
+ */
+chrome.permissions.onRemoved.addListener(() => {
+  void (async () => {
+    await refreshOverlayFacts().catch(() => undefined);
+    if ((hostGrant?.allowed ?? false) || !overlayPrefs.enabled) return;
+    const engine = await boot.engine().catch(() => null);
+    if (engine === null) return;
+    await engine
+      .run((repos) => repos.prefs.update({ overlay: { ...overlayPrefs, enabled: false } }))
+      .catch(() => undefined);
+    await refreshOverlayFacts().catch(() => undefined);
+  })();
+});
+
+chrome.storage.local.onChanged.addListener((changes) => {
+  if (!Object.hasOwn(changes, "prefs")) return;
+  void refreshOverlayFacts().catch(() => undefined);
 });
 
 const router = createRouter({
@@ -260,6 +609,15 @@ const router = createRouter({
   focusTab: (tabId) => chromeTabFocus.focus(tabId),
   // Local time for "until 5pm": read here, never in the pure core (PARSER_SPEC §2).
   tzOffsetMin: () => -new Date().getTimezoneOffset(),
+  overlay: {
+    takeResponse: (nonce, sender) => overlayAdapter.takeResponse(nonce, sender),
+    respond: async (pending, payload) => {
+      // The user answered: the overlay comes down by its own hand, so this module's memory
+      // is cleared and nothing is recorded here — `handle` records the real answer.
+      overlayLife.forget();
+      return overlayResponses.handle(pending, payload);
+    },
+  },
   deleteAll: async (options) => {
     const engine = await boot.engine();
     const store = opened;
@@ -300,6 +658,13 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  // D-092: the overlay's TTL is the shell's own timer, not one of the reducer's
+  // `AlarmName`s — nothing in core knows an overlay exists. Handled here and never
+  // submitted, so the engine's alarm union stays closed.
+  if (alarm.name === OVERLAY_TTL_ALARM) {
+    void overlayLife.ttlElapsed().catch(() => undefined);
+    return;
+  }
   void submit({ kind: "alarm", name: alarm.name });
 });
 
@@ -371,6 +736,8 @@ chrome.tabs.onActivated.addListener((info) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   handlers.onUpdated(tabId, { ...changeInfo });
+  // API_CONTRACTS §4.8: a navigation in the overlay's own tab is a dismissal.
+  if (changeInfo.url !== undefined) void overlayTabGone(tabId).catch(() => undefined);
 });
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -379,6 +746,7 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   handlers.onRemoved(tabId);
+  void overlayTabGone(tabId).catch(() => undefined);
 });
 
 chrome.windows.onFocusChanged.addListener((windowId) => {

@@ -864,6 +864,32 @@ function validateMetaInner(v: unknown): Result<Meta> {
   });
 }
 
+/**
+ * The persisted mute (ADR-0010): one instant, and nothing else.
+ *
+ * It is declared here rather than in `core/types.ts` only because this change was scoped
+ * to the storage layer; every other validated shape's type lives in `types.ts` and this
+ * one belongs there too. Moving it is a one-line follow-up with no behaviour in it.
+ */
+export type Quiet = { mutedUntil: number };
+
+/**
+ * ADR-0010: the key holds `{ mutedUntil }` and nothing else, so `obj` is given one
+ * required key and no optional ones — an extra field is `unknown_key` and the whole value
+ * is rejected, which the repository turns into "absent". A corrupt quiet must not be able
+ * to silence the product for ever.
+ *
+ * `c.time` is `num({ min: 0 })`, the same check every other stored instant in this file
+ * gets (`meta.installedAt`, `diag.at`, `intervention.createdAt`). D-086 calls the value
+ * "one integer"; being stricter here than for every other timestamp would be an
+ * inconsistency bought for nothing, since a fractional millisecond is still an instant.
+ */
+function validateQuietInner(v: unknown): Result<Quiet> {
+  const c = new Checker();
+  const o = c.obj(v, "quiet", ["mutedUntil"]);
+  return c.result({ mutedUntil: c.time(o.mutedUntil, "quiet.mutedUntil") });
+}
+
 /** Diag codes (DATA_MODEL §8). */
 export const DIAG_CODE = /^[A-Z][A-Z0-9_]{2,40}$/;
 
@@ -932,6 +958,7 @@ export const validateSessionRecord: (v: unknown) => Result<SessionRecord> = guar
   validateSessionRecordInner,
 );
 export const validateMeta: (v: unknown) => Result<Meta> = guarded("meta", validateMetaInner);
+export const validateQuiet: (v: unknown) => Result<Quiet> = guarded("quiet", validateQuietInner);
 export const validateDiagEntry: (v: unknown) => Result<DiagEntry> = guarded("diag", validateDiagEntryInner);
 
 /** Per-field read of stored preferences (see parsePreferencesInner). Input that isn't plain data counts as a non-object. */

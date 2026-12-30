@@ -16,6 +16,25 @@
 | B-012 | 15 | S3 | **The notification's second button did nothing at all.** "This is relevant" was offered, `respond` answered `not_implemented`, the service worker discarded that answer, and a notification button has nowhere to show an error. The panel greys the same action out. Found by the first real click of either button in a browser (D-078). | FIXED |
 | B-013 | 15 | S3 | **A check-in stopped being answerable once its worker died.** The click handler resolved the intervention in memory, so a notification still on screen after a restart ignored the user's press (D-079). | OPEN |
 | B-014 | 15 | S2 | **`session.start` clears the hourly cap and the mute.** `policy` is rebuilt from scratch on every start, so stop-and-restart buys a free check-in, and a 60-minute mute is discarded by starting a new session. The hourly cap is a limit about the hour and the mute is the user's own choice; neither belongs to a session. **Deferred to Day 16 by decision, not oversight** — the fix needs a persisted cross-session field, which is a data-model approval gate (D-081). | OPEN |
+| B-015 | 16 | S2 | **The user whose overlay was refused is told about the sound instead.** `ladderNotice` tests the sound branch first, and no shipped build has a sound, so the sentence is always the one about a channel the user cannot do anything about — and `overlay_disabled` is unreachable in every build, which made D-096 inert on the day it was ruled. Found by the independent reviewer with a probe; verified by the architect (`"sound"` exists nowhere in `src/` outside `RUNG_CHANNELS[2]`). | shell/engine | FIXED | uncommitted |
+| B-016 | 16 | S2 | **A refused overlay response destroyed the live nonce, losing both the answer and the dismissal.** `takeResponse` called `forget()` before validating, so any refused message consumed the record. Reachable through a late-firing alarm: the user presses a live button, the response is refused, the record is eaten, and the TTL then records no dismissal either, so the intervention settles with neither. Demonstrated by the independent reviewer; the ordering verified by the architect. | shell/adapters | FIXED | uncommitted |
+| B-017 | 16 | S3 | **The navigation race records a nondeterministic outcome.** OVERLAY_SPEC §8.5 and API_CONTRACTS §4 say a document that navigates between the two injection calls becomes `dismissed`. Call 2 fails correctly and leaves no stale record, but nothing writes the outcome: the refusal becomes a diag code, and `overlayTabGone` catches the same navigation only inside a narrow window. Nondeterministic is worse than either answer consistently. | shell/engine | FIXED | uncommitted |
+| B-018 | 16 | S4 | **A refused alarm loses the overlay's TTL with no trace.** `arm()` swallows the failure, which correctly costs the self-dismissal rather than the overlay — but leaves an overlay with no TTL at all, the exact case the TTL exists to close, failing silently while every other best-effort swallow in this day's code pushes a diag code. | shell/adapters | FIXED | uncommitted |
+| B-019 | 16 | S3 | **`permissions.onRemoved` can switch the user's overlay preference off for no reason.** The handler asks about `lastObservation?.host ?? ""`, which is `null` with no session running and after every worker restart, so the guard reads false and the preference is cleared even while the user still holds the pattern. A user who narrows site access for one site while no session is running would lose the feature and need the whole gesture flow back. **Reasoned, not demonstrated** — `sw.ts` cannot be imported under vitest. Settling it needs the handler extracted the way `overlayLifecycle` was, or an owner check in a real browser. | shell/sw | NOT_STARTED | — |
+| B-020 | 16 | S3 | **No test anywhere dispatches an event the overlay acts on.** The accepting half of the `isTrusted` tests calls the handler directly (honestly documented, and jsdom genuinely cannot do better), and the rejecting half is real dispatch. But the structure tests and the behaviour tests never meet, so a button whose listener was attached to the wrong node would pass every assertion in the file. AC-05's "a button clicked during the countdown works" currently rests on a direct function call, and §8.4 is not a substitute that exists yet. | content | NOT_STARTED | — |
+| B-021 | 16 | S1 | **The overlay is torn off the page within milliseconds of appearing, so nobody can answer it.** Measured in a real browser at 6 ms, 8 ms and 21 ms across three runs. The `confirm` that the `ShowOverlay` effect itself queues deletes `ActiveState.pending` (`src/core/session/reducer.ts:386`), the next state notification reaches `removeStale` (`src/shell/sw.ts:155`), and that guard keeps an overlay only while a level-3 `pending` stands — so the delivery destroys itself. `deliveredVia` still names `"overlay"`, so D-088's "it is a fact" stays true to the letter and useless to the user. AC-05's three interaction bullets are unreachable on the product path. Found by the e2e author, which read the mechanism before the run and then measured it; **mechanism verified line by line by the architect** before any fix was commissioned. Ruled as D-104, ADR-0011. | shell/adapters | IMPLEMENTED | `feat/day-16-overlay` |
+| B-022 | 16 | S3 | **An overlay whose availability is undetermined is counted as unavailable.** `deliverableChannels()` can add `"overlay"` only from `lastObservation`, and the observation pipeline is gated on an ACTIVE session, so at `session.start` there is never an observation and the overlay is absent from the set for every Strict session whatever the user chose. `ladderCapped` is therefore true at every Strict session start. **Narrower than first reported (D-105):** the sentence the user sees today is `alert_channel_unavailable` and it is *true* — this build has no sound and that session's rung 2 really will arrive without one. The defect is the reason, not the words: a not-yet-determined channel is recorded as a missing one, which will mislead the moment Day 17 gives level 2 a real sound. | shell/sw | IMPLEMENTED | `feat/day-16-overlay` |
+| B-023 | 16 | S2 | **After `data.deleteAll`, every IndexedDB write fails for the rest of that worker evaluation.** Observed in the e2e: two later sessions delivered and counted check-ins and showed notifications while writing **no** segments and **no** `InterventionRecord`s, with `E_FX_SEGMENT`, `E_FX_INTERVENTION` and `E_CARRY_READ_FAILED` in the diag. A user who deletes their data and keeps working records nothing until the worker is next evaluated, and the product tells them nothing. **Observed and reported, not isolated** — the e2e author was explicit that its file does not establish whether this is the intended cost of deleting the database or a defect, and did not dress it up as either. Not reproduced by the architect. | shell/storage | NOT_STARTED | — |
+
+**Why B-021 and B-022 read `IMPLEMENTED` and not `FIXED`.** D-084 says a row moves to `FIXED` only
+once the architect has run something that fails when the fix is reverted. The implementer ran four
+negative controls and reported their real output, and the architect independently verified the
+mechanism of both defects beforehand and four risk points in the fix afterwards. But the
+**independent review (D16-C7) and the e2e re-run (D16-C8) never ran** — both agents hit a five-hour
+account usage limit before delivering. For B-021 the e2e re-run is not optional evidence: the defect
+was found by measuring the overlay's life on a real page, a unit test asserted the broken behaviour
+for a whole day, and nothing but that measurement can show it is gone. `IMPLEMENTED` is the honest
+status until then.
 
 Severity: `S1` release blocker · `S2` major · `S3` minor · `S4` cosmetic.
 
@@ -38,3 +57,40 @@ the suite red against a contract the product does not hold, which is the one thi
 never do. B-012 is now genuinely fixed and controlled; **B-013 is reopened**, because it never was.
 This is the same fault the whole day has been about, committed by me in the ledger that exists to
 catch it: a true-looking record standing over work that did not happen.
+
+## Note on B-015 … B-018, 2026-12-30 — how far "FIXED" is earned here
+
+D-084 says no bug row moves to `FIXED` until **the architect** has run something that fails when
+the fix is reverted. That is not fully satisfied for these four, and the row should not pretend
+otherwise:
+
+- **What is established:** for each of the four, the implementer ran a negative control and
+  reported the real failure output, and for B-015 and B-016 — the two S2s — the architect
+  independently verified the *defect* before commissioning the fix (that `"sound"` exists nowhere
+  in `src/` outside `RUNG_CHANNELS[2]`, so the old branch order was unreachable rather than merely
+  wrong; and that `forget()` really did run before every validation).
+- **What is not:** the architect has not re-run those controls itself. The overlay e2e was being
+  written in the same tree at the time, and reverting a line in `src/` to prove a point would have
+  fed a deliberately broken build to another agent — rule 4's collision by another route, which is
+  exactly how D-089 happened.
+- **Therefore:** these were `FIXED` on an implementer's control plus an architect-verified defect,
+  and the architect's own re-run was owed once the tree was free.
+
+**The owed re-run, done 2026-12-30, once the e2e author was out of the tree.** The architect
+reverted each of the four fixes in turn, ran the tests that cover it, restored the file and
+confirmed the tree identical to its backup byte for byte. All four bite:
+
+| Bug | What was reverted | Result |
+|---|---|---|
+| B-015 | `ladderNotice`'s branch order back to sound-first | **4 failed / 73 passed** — including `D-098 … Day 15's set with the overlay OFF leads with the sentence the user can act on`: *expected [ 'alert_channel_unavailable' ] to include 'overlay_disabled'* |
+| B-016 | `forget()` back ahead of validation in `takeResponse` | **4 failed / 45 passed** — including *the record the TTL will settle* |
+| B-017 | the H2 `recordDismissal` write deleted | **2 failed / 23 passed** — the navigation race records nothing again |
+| B-018 | the diag on a refused TTL alarm deleted | **2 failed / 22 passed** — `expect(f.diag).toEqual([OVERLAY_TTL_ALARM_DIAG])` |
+
+With all four restored: `npx vitest run tests/unit/engine tests/unit/overlay` → 21 files, 430 tests,
+0 failures. The rows stay `FIXED`, and now on the architect's own evidence rather than on a promise
+to produce it. D-084 is satisfied for these four.
+
+B-019 and B-020 stay open and are **not** marked fixed: both are *reasoned* rather than
+demonstrated, and B-019 cannot be demonstrated at all while `src/shell/sw.ts` registers its
+listeners on import and therefore cannot be loaded under vitest.

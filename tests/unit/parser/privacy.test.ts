@@ -16,6 +16,7 @@ import { createEngine, type Engine } from "../../../src/shell/engine/engine";
 import { DEFAULT_PREFERENCES } from "../../../src/core/storage/defaults";
 import { createFakeClock } from "../../../src/core/clock";
 import { decideAlert } from "../../../src/core/policy";
+import { DAY15_CHANNELS } from "../policy/helpers";
 import { keyRange } from "../storage/fixtures";
 import { fakePorts, T0 } from "../engine/fakes";
 import { ctx } from "./helpers";
@@ -84,6 +85,8 @@ async function routerHarness() {
     clock,
     newId: () => "sess1",
     decideAlert,
+    // ADR-0009: this test is about the parser, not the ladder; Day 15's set keeps it so.
+    deliverableChannels: () => DAY15_CHANNELS,
   });
   const id = "p".repeat(32);
   const router = createRouter({

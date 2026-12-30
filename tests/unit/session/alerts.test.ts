@@ -9,6 +9,7 @@
 // test says so.
 import { describe, expect, it } from "vitest";
 import { decideAlert } from "../../../src/core/policy";
+import { DAY15_CHANNELS } from "../policy/helpers";
 import type { AlertDecision } from "../../../src/core/policy";
 import { buildSessionRecord } from "../../../src/core/session/summary";
 import { defaultPreferences } from "../../../src/core/storage/defaults";
@@ -38,7 +39,7 @@ function policy(over: Partial<Preferences> = {}): Partial<ReduceContext> {
   let n = 0;
   return {
     classify: () => irrelevant,
-    decideAlert: (state, now) => decideAlert(state, prefs, now, { newId: () => `iv${++n}` }),
+    decideAlert: (state, now) => decideAlert(state, prefs, now, { newId: () => `iv${++n}`, channels: DAY15_CHANNELS }),
   };
 }
 
@@ -285,7 +286,10 @@ describe("§4.4 / D-069, D-080 a `pending` that survives the worker", () => {
     const tick = run(woken, { kind: "tick" }, at + 50 * SEC, ctx);
     expect(deliveries(tick.effects)).toEqual([]);
     // ...and it is quiet for the cooldown's own reason, not by accident.
-    const decided = decideAlert(woken, defaultPreferences(), at + 50 * SEC, { newId: () => "probe" });
+    const decided = decideAlert(woken, defaultPreferences(), at + 50 * SEC, {
+      newId: () => "probe",
+      channels: DAY15_CHANNELS,
+    });
     expect(decided).toEqual({ kind: "silent", reason: "cooldown" });
     // Past the gentle cooldown it is released again, so this spends the cooldown and
     // does not mute the episode for ever.
@@ -527,10 +531,12 @@ describe("FR-I11 / BR-7 mute, and the mute-and-pause composite", () => {
     // And it really is quiet out there: the policy reads this instant, so the check is
     // what a user would feel and not only what the field says.
     const prefs = defaultPreferences();
-    expect(decideAlert(longerStill, prefs, T0 + 100 * MIN, { newId: () => "probe" })).toEqual({
-      kind: "silent",
-      reason: "muted",
-    });
+    expect(decideAlert(longerStill, prefs, T0 + 100 * MIN, { newId: () => "probe", channels: DAY15_CHANNELS })).toEqual(
+      {
+        kind: "silent",
+        reason: "muted",
+      },
+    );
   });
 
   it("a timed mute is left alone by an extension", () => {

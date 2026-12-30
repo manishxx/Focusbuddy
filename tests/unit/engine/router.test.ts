@@ -151,7 +151,10 @@ describe("dispatch (§3)", () => {
     const { router } = await setup();
     // Day 15 implemented `mute.set` (as a session command) and `intervention.respond`,
     // so neither is in this list any more; `tests/unit/engine/alerts.test.ts` covers them.
-    for (const t of ["prefs.update", "data.deleteAll", "notify.test", "summary.get"]) {
+    // `prefs.update` left this list on Day 16: the options page is the only place
+    // `prefs.overlay` can be set, because `permissions.request` needs its gesture, and a page
+    // cannot write storage itself without breaking the single-writer rule (ADR-0001).
+    for (const t of ["data.deleteAll", "notify.test", "summary.get"]) {
       // data.deleteAll is not_implemented only when no flow is wired (the test below
       // wires one); every other unbuilt contract type stays not_implemented.
       expect(await router.handle(msg(t), page())).toEqual({ id: "req-1", ok: false, error: "not_implemented" });

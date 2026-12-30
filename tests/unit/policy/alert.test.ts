@@ -10,29 +10,55 @@
 import { describe, expect, it } from "vitest";
 import {
   COOLDOWN_FLOOR_MIN,
-  DELIVERABLE_LEVEL_TODAY,
   HARD_MAX_PER_HOUR,
   HOUR_MS,
   MAX_REPEATS_PER_EPISODE,
+  MIN_LEVEL,
+  RUNG_CHANNELS,
   cooldownMs,
   decideAlert,
   decidedLevel,
-  deliverableCeiling,
+  deliverableLevel,
   deliveriesInLastHour,
+  highestDeliverableLevel,
   hourlyLimit,
   ladderCapped,
+  levelIsDeliverable,
   sessionLimit,
 } from "../../../src/core/policy";
-import type { AlertDecision } from "../../../src/core/policy";
+import type { AlertDecision, DeliverableChannels } from "../../../src/core/policy";
 import type { ActiveState, Mode, Preferences } from "../../../src/core/types";
-import { EPISODE, MIN, SEC, T0, ids, pending, prefs, state } from "./helpers";
+import {
+  ALL_CHANNELS,
+  DAY15_CHANNELS,
+  DAY16_CHANNELS,
+  EPISODE,
+  LEVEL0_CHANNELS,
+  MIN,
+  SEC,
+  T0,
+  chans,
+  ids,
+  pending,
+  prefs,
+  state,
+} from "./helpers";
 
 const NOW = T0 + 30 * MIN;
 const MODES: readonly Mode[] = ["gentle", "adaptive", "strict"];
 
-function decide(st: ActiveState, p: Preferences = prefs(), now = NOW, maxLevel?: 1 | 2 | 3): AlertDecision {
-  return decideAlert(st, p, now, { newId: ids().newId, ...(maxLevel !== undefined && { maxLevel }) });
+function decide(
+  st: ActiveState,
+  p: Preferences = prefs(),
+  now = NOW,
+  channels: DeliverableChannels = DAY15_CHANNELS,
+): AlertDecision {
+  return decideAlert(st, p, now, { newId: ids().newId, channels });
 }
+
+/** A Strict session's first alert (decided level 1), against a given set. */
+const strictFirst = (channels: DeliverableChannels) =>
+  decideAlert(state({ mode: "strict" }), prefs(), NOW, { newId: () => "iv", channels });
 
 /** The `deliver` branch, or a failure that says what came back instead. */
 function delivered(d: AlertDecision): Extract<AlertDecision, { kind: "deliver" }> {
@@ -43,14 +69,14 @@ function delivered(d: AlertDecision): Extract<AlertDecision, { kind: "deliver" }
 describe("§2 the shape of a decision", () => {
   it("delivers with the episode's id, the caller's intervention id and repeat 0 for a first alert", () => {
     const gen = ids("x");
-    const d = decideAlert(state(), prefs(), NOW, { newId: gen.newId });
+    const d = decideAlert(state(), prefs(), NOW, { newId: gen.newId, channels: DAY15_CHANNELS });
     expect(d).toEqual({ kind: "deliver", level: 1, interventionId: "x1", episodeId: EPISODE, repeat: 0 });
     expect(gen.count(), "exactly one id is minted per delivery").toBe(1);
   });
 
   it("mints no id when it stays silent", () => {
     const gen = ids("x");
-    const d = decideAlert(state({ phase: "ON_TASK" }), prefs(), NOW, { newId: gen.newId });
+    const d = decideAlert(state({ phase: "ON_TASK" }), prefs(), NOW, { newId: gen.newId, channels: DAY15_CHANNELS });
     expect(d.kind).toBe("silent");
     expect(gen.count()).toBe(0);
   });
@@ -64,8 +90,8 @@ describe("§2 the shape of a decision", () => {
 
   it("is deterministic: the same inputs give the same decision", () => {
     const st = state({ mode: "strict", policy: { repeatsByEpisode: { [EPISODE]: 1 } } });
-    const a = decideAlert(st, prefs(), NOW, { newId: () => "fixed" });
-    const b = decideAlert(st, prefs(), NOW, { newId: () => "fixed" });
+    const a = decideAlert(st, prefs(), NOW, { newId: () => "fixed", channels: DAY15_CHANNELS });
+    const b = decideAlert(st, prefs(), NOW, { newId: () => "fixed", channels: DAY15_CHANNELS });
     expect(a).toEqual(b);
   });
 });
@@ -155,16 +181,16 @@ describe("§3 the ladder, per mode", () => {
   });
 });
 
-describe("§0/D-067 the clamp", () => {
-  const strictAt = (repeat: number, maxLevel?: 1 | 2 | 3) =>
+describe("§0/D-067 and ADR-0009: the clamp against the channel set", () => {
+  const strictAt = (repeat: number, channels: DeliverableChannels = DAY15_CHANNELS) =>
     decideAlert(state({ mode: "strict", policy: { repeatsByEpisode: { [EPISODE]: repeat } } }), prefs(), NOW, {
       newId: () => "iv",
-      ...(maxLevel !== undefined && { maxLevel }),
+      channels,
     });
 
-  it("a Strict repeat decides level 2 and delivers level 1 with clampedFrom on today's build", () => {
+  it("a Strict repeat decides level 2 and delivers level 1 with clampedFrom on a Day 15 set", () => {
     const d = delivered(strictAt(1));
-    expect(d.level).toBe(DELIVERABLE_LEVEL_TODAY);
+    expect(d.level).toBe(MIN_LEVEL);
     expect(d.clampedFrom, "the decision that was not kept must be visible").toBe(2);
   });
 
@@ -172,25 +198,97 @@ describe("§0/D-067 the clamp", () => {
     expect(delivered(strictAt(2)).clampedFrom).toBe(3);
   });
 
-  it("no clamp is reported once the channel exists: Day 17's ceiling delivers level 2 outright", () => {
-    const d = delivered(strictAt(1, 2));
+  it("no clamp is reported once the channel exists: a set with the sound delivers level 2 outright", () => {
+    const d = delivered(strictAt(1, chans("badge", "panel", "notification", "sound")));
     expect(d.level).toBe(2);
     expect(d.clampedFrom).toBeUndefined();
   });
 
-  it("a ceiling between the rungs clamps only the rung above it", () => {
-    expect(delivered(strictAt(2, 2)).level).toBe(2);
-    expect(delivered(strictAt(2, 2)).clampedFrom).toBe(3);
-    expect(delivered(strictAt(2, 3)).clampedFrom).toBeUndefined();
+  it("a set that stops below a rung clamps only the rung above it", () => {
+    const withSound = chans("badge", "panel", "notification", "sound");
+    expect(delivered(strictAt(2, withSound)).level).toBe(2);
+    expect(delivered(strictAt(2, withSound)).clampedFrom).toBe(3);
+    expect(delivered(strictAt(2, ALL_CHANNELS)).clampedFrom).toBeUndefined();
   });
 
-  it("ladderCapped says a Strict session's ladder is inert on this build, and Gentle's is not", () => {
+  /**
+   * **The assertion the old integer ceiling could not express** (ADR-0009, D-085).
+   *
+   * Day 16's set has the notification and the overlay and no sound, so it is not a prefix
+   * of the ladder: level 2 is a hole between two rungs that work. One integer cannot say
+   * that — 3 would wave level 2 through to a sound that does not exist, 1 would leave the
+   * overlay built and unreachable — so both halves are asserted here, in one test, with a
+   * message that names which half broke. A single `expect` per half in two tests would let
+   * a half-correct implementation look like one passing test and one unrelated failure.
+   */
+  it("a build with the notification and the overlay but no sound clamps level 2 and not level 3", () => {
+    const two = delivered(strictAt(1, DAY16_CHANNELS));
+    expect(two.level, "the clamping half: level 2 names the sound, which this set has not").toBe(1);
+    expect(two.clampedFrom, "the clamping half: the level-2 decision must still be on the record").toBe(2);
+
+    const three = delivered(strictAt(2, DAY16_CHANNELS));
+    expect(three.level, "the non-clamping half: level 3 names the overlay, which this set has").toBe(3);
+    expect(
+      three.clampedFrom,
+      "the non-clamping half: level 3 was delivered in full, so nothing was given up",
+    ).toBeUndefined();
+  });
+
+  it("ladderCapped asks the set, and asks only about the top rung", () => {
     // ALERT_SPEC ties the notice to a clamp, which a one-alert Strict session never sees;
     // this is the honest trigger, and the deviation is written up in the report.
-    expect(ladderCapped("strict")).toBe(true);
-    expect(ladderCapped("strict", 3)).toBe(false);
-    expect(ladderCapped("gentle")).toBe(false);
-    expect(ladderCapped("adaptive")).toBe(false);
+    expect(ladderCapped("strict", DAY15_CHANNELS), "Strict's top rung is 3; a Day 15 set stops at 1").toBe(true);
+    expect(ladderCapped("strict", ALL_CHANNELS)).toBe(false);
+    // The ADR's own words: this is about a rung that can never be reached, not about the
+    // level-2 clamp below it, which `clampedFrom` is what reports.
+    expect(ladderCapped("strict", DAY16_CHANNELS), "Day 16 reaches level 3, so the ladder is not capped").toBe(false);
+    expect(ladderCapped("gentle", DAY15_CHANNELS)).toBe(false);
+    expect(ladderCapped("adaptive", DAY15_CHANNELS)).toBe(false);
+    // Gentle's only rung is the notification, so a shell without one does cap it.
+    expect(ladderCapped("gentle", LEVEL0_CHANNELS)).toBe(true);
+  });
+});
+
+describe("ADR-0009: the channel set and the rungs", () => {
+  it("each rung names the channel it introduces, and only that", () => {
+    expect(RUNG_CHANNELS[1]).toEqual(["notification"]);
+    expect(RUNG_CHANNELS[2]).toEqual(["sound"]);
+    expect(RUNG_CHANNELS[3]).toEqual(["overlay"]);
+  });
+
+  it("a level is deliverable exactly when every channel its rung names is in the set", () => {
+    expect(levelIsDeliverable(1, DAY16_CHANNELS)).toBe(true);
+    expect(levelIsDeliverable(2, DAY16_CHANNELS)).toBe(false);
+    expect(levelIsDeliverable(3, DAY16_CHANNELS)).toBe(true);
+    expect(levelIsDeliverable(1, LEVEL0_CHANNELS)).toBe(false);
+  });
+
+  it("the badge and the panel are never asked about: they are level 0 and unconditional", () => {
+    // A set naming neither still delivers level 1, because no set can be missing them.
+    expect(levelIsDeliverable(1, chans("notification"))).toBe(true);
+    expect(levelIsDeliverable(3, chans("overlay"))).toBe(true);
+  });
+
+  it("highestDeliverableLevel walks down, so it finds a rung above a hole", () => {
+    expect(highestDeliverableLevel(DAY16_CHANNELS, 3)).toBe(3);
+    expect(highestDeliverableLevel(DAY16_CHANNELS, 2)).toBe(1);
+    expect(highestDeliverableLevel(DAY16_CHANNELS, 1)).toBe(1);
+    expect(highestDeliverableLevel(ALL_CHANNELS, 3)).toBe(3);
+    expect(highestDeliverableLevel(LEVEL0_CHANNELS, 3), "no rung at all is deliverable").toBeUndefined();
+  });
+
+  it("a channel the ladder never names changes nothing", () => {
+    // `page` is in `DeliveryChannel` for the record's sake and names no rung.
+    expect(highestDeliverableLevel(chans("notification", "page"), 3)).toBe(1);
+  });
+
+  it("a set that can deliver no rung still delivers level 1, because level 0 carries it", () => {
+    // D-077: whether the notification itself was shown is a delivery fact the record
+    // tells the truth about (`deliveredVia: ["panel"]`), not a decision-time guess.
+    expect(deliverableLevel(3, prefs(), NOW, LEVEL0_CHANNELS)).toBe(MIN_LEVEL);
+    const d = delivered(strictFirst(LEVEL0_CHANNELS));
+    expect(d.level).toBe(1);
+    expect(d.clampedFrom, "level 1 was decided and level 1 was delivered").toBeUndefined();
   });
 });
 
@@ -330,9 +428,16 @@ describe("§5.1 the hourly cap and the hard ceiling of 6 (D-070)", () => {
   });
 });
 
-describe("§5.2 and §0: where the ceiling comes from", () => {
-  it("defaults to what this build can deliver when the caller names no ceiling", () => {
-    expect(deliverableCeiling(prefs(), NOW)).toBe(DELIVERABLE_LEVEL_TODAY);
-    expect(deliverableCeiling(prefs(), NOW, 3)).toBe(3);
+describe("§5.2 and §0: what a decided level becomes", () => {
+  it("keeps a decided level the set can deliver, and lowers one it cannot", () => {
+    expect(deliverableLevel(3, prefs(), NOW, ALL_CHANNELS)).toBe(3);
+    expect(deliverableLevel(2, prefs(), NOW, DAY16_CHANNELS)).toBe(1);
+    expect(deliverableLevel(3, prefs(), NOW, DAY16_CHANNELS)).toBe(3);
+    expect(deliverableLevel(3, prefs(), NOW, DAY15_CHANNELS)).toBe(1);
+  });
+
+  it("never raises a level: the set cannot promote a decision", () => {
+    // Level 1 decided on a set that could carry level 3 is still level 1.
+    expect(deliverableLevel(1, prefs(), NOW, ALL_CHANNELS)).toBe(1);
   });
 });

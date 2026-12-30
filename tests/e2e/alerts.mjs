@@ -38,10 +38,11 @@
 //      decided, delivered and counted inside one live worker.
 //
 // Also here, because §7 asks for them and they are cheap beside what is already running:
-//   * D-067 / D-072 — the `alert_channel_unavailable` notice reaches the PANEL in a
-//     Strict session, and is absent in the Gentle one. Broken (the shape the notice was
-//     written to catch): a Strict user whose ladder stops at level 1 is never told, which
-//     is the invisible under-service §0 forbids.
+//   * D-067 / D-072 — the ladder notice reaches the PANEL in a Strict session, and no such
+//     notice appears in the Gentle one. Which sentence a Strict session gets is D-098's:
+//     on this profile it is `overlay_disabled`, the gap the user can act on (D-102).
+//     Broken (the shape the notice was written to catch): a Strict user whose ladder stops
+//     at level 1 is never told, which is the invisible under-service §0 forbids.
 //   * FR-I5 — the check-in notification is created with the buttons this build offers and
 //     the real `chrome.notifications.onButtonClicked` listener in `sw.ts` is run for each
 //     of them. "Back to task" records the response and focuses the last relevant tab
@@ -940,15 +941,17 @@ try {
       deliveredSnap?.session?.status === "drifted",
     { muted: deliveredPanel.muted, status: deliveredSnap?.session?.status },
   );
-  // The consequence of a settled survivor. `readCheckIn` (shell/engine/engine.ts:133)
-  // re-seeds the engine's `lastIntervention` from the last PUBLISHED snapshot and
-  // deliberately leaves its episode id empty, so it matches no episode and the snapshot
-  // carries no `checkIn`; and nothing had published a `checkIn` before the kill anyway,
-  // because the publish in a tick's effect list runs ahead of `DeliverAlert`. So the id
-  // the panel would need to ANSWER this check-in does not survive the worker, while the
-  // record that would be answered sits in IndexedDB — written by this very wake.
+  // The consequence of a settled survivor. `lastIntervention` (shell/engine/engine.ts:263)
+  // is worker memory, written only by the `DeliverAlert` effect, and **nothing re-seeds
+  // it**: D-097 removed the `readCheckIn` accessor that used to, and `seedFromSnapshot`
+  // re-seeds `lastSummaryId` and nothing else. So after the kill it is `undefined`,
+  // `buildSnapshot` omits `checkIn` for want of a matching episode id, and nothing had
+  // published a `checkIn` before the kill anyway, because the publish in a tick's effect
+  // list runs ahead of `DeliverAlert`. So the id the panel would need to ANSWER this
+  // check-in does not survive the worker, while the record that would be answered sits in
+  // IndexedDB — written by this very wake.
   check(
-    "§4.4: the settled survivor's id does NOT survive the worker — the snapshot carries no `checkIn`, though the record it would name was written by this wake (readCheckIn's deliberate empty episode)",
+    "§4.4: the settled survivor's id does NOT survive the worker — the snapshot carries no `checkIn`, though the record it would name was written by this wake (`lastIntervention` is worker memory and nothing re-seeds it)",
     deliveredSnap?.session?.checkIn === undefined && recordsR[0]?.id === interventionR1,
     {
       checkIn: deliveredSnap?.session?.checkIn ?? null,
@@ -1105,14 +1108,28 @@ try {
     panel: panelC.notices,
     mode: snapC?.session?.mode,
   };
+  // **The code this asserts moved on purpose (D-098, D-102), and the assertion did not
+  // drift.** D-067 is still what is under test: a Strict session whose ladder cannot reach
+  // its top rung is told so **as soon as the session exists**, before any check-in, and the
+  // sentence reaches the panel in the bank's own words (D-072).
+  //
+  // What changed is which sentence that is. On this profile the deliverable set is `{badge,
+  // panel, notification}` — no `sound` (Day 17) and no `overlay`, because the host
+  // permission and `prefs.overlay.enabled` are both off — so the ladder is missing both
+  // channels, and D-098 ruled that the sentence a user gets is the one they can act on.
+  // `overlay_disabled` names something they can change: turning full-page reminders on
+  // brings rung 3 back. `alert_channel_unavailable` names a channel that does not exist in
+  // this version at all, which they can do nothing about, and before D-098 it won every
+  // time — including here — because `sound` is missing from every set a shipped build can
+  // produce. D-102 moved this assertion to the code that is now correct for this build.
   check(
-    "D-067: a STRICT session, whose ladder cannot reach its top rung on this build, raises alert_channel_unavailable as soon as the session exists",
-    (snapC?.notices ?? []).some((n) => n.code === "alert_channel_unavailable"),
+    "D-067/D-098: a STRICT session, whose ladder cannot reach its top rung on this build, raises overlay_disabled — the actionable gap — as soon as the session exists",
+    (snapC?.notices ?? []).some((n) => n.code === "overlay_disabled"),
     summary.steps.strictNotice.snapshot,
   );
   check(
     "D-072: that notice REACHES THE PANEL, in the bank's own words — the half that was published and never shown until Day 15",
-    panelC.notices.includes(bank["notice.alert_channel_unavailable"]),
+    panelC.notices.includes(bank["notice.overlay_disabled"]),
     summary.steps.strictNotice.panel,
   );
 
@@ -1512,8 +1529,10 @@ try {
   );
   skip(
     "what a user sees at intervention levels 2 and 3",
-    "This build's deliverable ceiling is level 1 (DELIVERABLE_LEVEL_TODAY): the sound and the overlay are " +
-      "Day 16/17. The decision is unit-tested; the delivery cannot exist here (ALERT_SPEC §6).",
+    "ADR-0009 replaced the integer ceiling with a per-decision channel set: here that set is `BASE_CHANNELS` " +
+      "(badge, panel, notification) with no `overlay` added, because the host permission and the overlay " +
+      "preference are both off in this profile, and `sound` is Day 17 — so rung 2 and rung 3 both clamp to " +
+      "level 1. The decision is unit-tested; the delivery cannot exist here (ALERT_SPEC §6).",
   );
   skip(
     "real OS suppression of a notification (FR-I10's `failed` outcome)",

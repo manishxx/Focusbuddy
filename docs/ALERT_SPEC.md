@@ -1,4 +1,4 @@
-# Gentle alerts — the intervention policy, v1.2 (Day 15)
+# Gentle alerts — the intervention policy, v1.3 (Days 15–16)
 
 **v1.2 amends v1.1 after the independent review and the first run in a real browser.** §1.5 and
 §4.4 are rewritten (D-080: dropping an attempted delivery uncounted was itself a way to interrupt
@@ -138,6 +138,22 @@ is honest, because a greyed control explains itself and a notification button do
 `clampedFrom` is set whenever the decided level exceeds what the shell can deliver. The shell
 records the `alert_channel_unavailable` notice; the panel shows it once per session.
 
+**v1.3, and an admission.** That second sentence was false from the day it was written until
+Day 16. There was exactly one raise site for the notice and it was driven by `ladderCapped`,
+which asks only whether a mode's **top rung** is reachable — so a clamp on a middle rung told
+nobody anything. D-072 found this hole in the session-start case and closed only that case; the
+per-decision case stayed empty, and I wrote ADR-0009 on top of it repeating the promise. The
+notice is now raised from `clampedFrom` as well (D-087).
+
+**A rung names the channel it introduces, not every channel beneath it** (D-088). Level 2 names
+`sound`; level 3 names `overlay`. Read cumulatively, level 3 would need a sound this build does
+not have, every level would clamp to 1, and the overlay would be unreachable — the outcome
+ADR-0009 exists to prevent. So a level-3 delivery today carries the overlay and the notification
+and no sound, and is recorded as `level: 3` with no `clampedFrom`. That is honest because `level`
+is the **decision** and `deliveredVia` is the **fact**: the missing sound is visible in the
+channel list rather than hidden by it. The record would only lie if it claimed a rung and named
+no channel for it, which is why `deliveredVia` gains `"overlay"` when the overlay really ran.
+
 ## 4. Delivery is persisted before it is performed
 
 The §1.5 rule, made concrete, and the reason `pending` has been in `ActiveState` since Day 07:
@@ -180,7 +196,12 @@ second delivery as its pass condition. A test can assert the wrong thing confide
 ### 5.1 The numbers
 - Cooldown: per mode, from `prefs.cooldownMin`, floored per mode as in §3 — **the floor is
   enforced in core**, not trusted to the prefs validator, because a stored value older than a
-  validator change must not be able to interrupt someone every minute.
+  validator change must not be able to interrupt someone every minute. **Since ADR-0010 the
+  cooldown is not bounded by the session** (D-090): `lastDeliveredAt` is seeded at
+  `session.start` from the deliveries of the hour before it, so a new session begins inside the
+  previous one's cooldown. v1.2 and the policy's own comment both said "since the last delivery
+  **in this session**", which stopping and restarting turned into a way to buy an immediate
+  interruption — the same hole as the cap it was found beside.
 - Hourly: `prefs.maxPerHour` (default 4), **hard ceiling 6 in every mode**, also enforced here.
   Counted as `deliveredAt` entries within the last 3,600,000 ms of `now`.
 - Session: `prefs.maxPerSession`, default 12.
