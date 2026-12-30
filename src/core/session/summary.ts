@@ -9,7 +9,7 @@
  *
  * Minutes are whole minutes, rounded, each bucket rounded on its own.
  */
-import type { ActiveState, EndReason, Segment, SessionRecord, SessionSummary } from "../types";
+import type { ActiveState, EndReason, InterventionRecord, Segment, SessionRecord, SessionSummary } from "../types";
 import { elapsedMs, MINUTE_MS, pausedMs } from "./time";
 
 const minutes = (ms: number): number => Math.max(0, Math.round(ms / MINUTE_MS));
@@ -120,12 +120,47 @@ export function mostlyPrivate(
   return summary.excludedMin >= attended * PRIVATE_TIME_SHARE;
 }
 
+/**
+ * `interventions` and `responses` from the session's own intervention records
+ * (DATA_MODEL §2), which are aggregate tier and are **not** purged with the raw rows.
+ *
+ * Every check-in that was created is counted, including one whose notification Chrome
+ * refused: the badge and the panel carried it, and under-reporting a check-in the user
+ * may well have seen is the same kind of untruth as over-reporting one.
+ *
+ * `responses` counts the answers that were actually given, so it sums to at most
+ * `interventions`. A record with no response is **not** counted as "ignored": "ignored"
+ * is not "no response" — someone who glanced at the badge and went back to work has
+ * responded perfectly and sent nothing — and defining it is Day 20's (ALERT_SPEC §5.3).
+ */
+function countInterventions(
+  sessionId: string,
+  records: readonly InterventionRecord[],
+): { interventions: number; responses: Record<string, number> } {
+  const responses: Record<string, number> = {};
+  let interventions = 0;
+  for (const r of records) {
+    // Rows of another session are ignored, exactly as the segments' are.
+    if (r.sessionId !== sessionId) continue;
+    interventions += 1;
+    if (r.response !== undefined) responses[r.response] = (responses[r.response] ?? 0) + 1;
+  }
+  return { interventions, responses };
+}
+
 export function buildSessionRecord(
   state: ActiveState,
   endReason: EndReason,
   endedAt: number,
   /** The session's segments, read before the purge. Rows of other sessions are ignored. */
   segments: readonly Segment[],
+  /**
+   * The session's intervention records. Defaults to none, which is the honest answer
+   * for a caller that has no interventions repository — safe mode, or a test about the
+   * time buckets — and **not** a quiet zero for a session that had check-ins: the shell
+   * reads them whenever it can (src/shell/engine/summary.ts).
+   */
+  interventions: readonly InterventionRecord[] = [],
 ): SessionRecord {
   const s = state.session;
   const end = Math.max(endedAt, s.startedAt);
@@ -175,9 +210,11 @@ export function buildSessionRecord(
       excludedMin: minutes(b.excludedMs),
       driftEpisodes: state.driftEpisodes ?? 0,
       recoveries: state.recoveries ?? 0,
-      // Day 15 (FR-I): no intervention exists to count yet.
-      interventions: 0,
-      responses: {},
+      // Day 15 (FR-I): from the records, like every other number here but the two
+      // counters §5 names. Until this day there were no interventions to count; from
+      // this day on, a zero would be a session telling someone it never interrupted
+      // them when it did three times.
+      ...countInterventions(s.id, interventions),
       relevantHosts: topHosts(b.hosts),
       // "All remaining recorded minutes", with no host names kept: recorded segment
       // time that was neither focused nor idle. Rounded from the sum rather than from

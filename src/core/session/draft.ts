@@ -80,6 +80,24 @@ export function parseMinutes(payload: unknown, min: number, max: number): Parsed
   return c.errors.length === 0 ? { ok: true, value: minutes } : { ok: false, error: classifyErrors(c.errors) };
 }
 
+/**
+ * `{minutes: 15 | 60 | -1 | 0, alsoPause?: boolean}` (API_CONTRACTS §3 `mute.set`).
+ * `-1` is "the rest of this session" and `0` is "unmute"; nothing else is accepted, so a
+ * stored or typed duration can never become an arbitrary mute.
+ */
+export function parseMute(payload: unknown): Parsed<{ minutes: number; alsoPause: boolean }> {
+  const snap = trySnapshot(payload);
+  if (!snap.ok) return MALFORMED;
+  const c = new Checker();
+  const o = c.obj(snap.value, "payload", ["minutes"], ["alsoPause"]);
+  if (c.errors.length > 0) return MALFORMED;
+  const minutes = c.oneOf(o.minutes, "payload.minutes", [15, 60, -1, 0]);
+  const alsoPause = o.alsoPause === undefined ? false : c.bool(o.alsoPause, "payload.alsoPause");
+  return c.errors.length === 0
+    ? { ok: true, value: { minutes, alsoPause } }
+    : { ok: false, error: classifyErrors(c.errors) };
+}
+
 /** `{objective?, nextStep?}` with the stored length caps. */
 export function parseNote(payload: unknown): Parsed<{ objective?: string; nextStep?: string }> {
   const snap = trySnapshot(payload);

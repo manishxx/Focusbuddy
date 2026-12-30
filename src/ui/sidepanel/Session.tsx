@@ -17,6 +17,7 @@ import {
   InlineConfirm,
   MinutesChooser,
   Monitoring,
+  Notices,
   NotYet,
   Page,
   statusKeyFor,
@@ -49,6 +50,8 @@ export function remainingMsOf(session: SnapshotSession, now: number): number {
 }
 
 const BREAK_CHOICES = [5, 10, 15] as const;
+/** The mute a single click asks for (BR-7's shortest choice); the chooser is Day 20. */
+const MUTE_MINUTES = 15;
 const ADD_CHOICES = [15, 30, 60] as const;
 /** The longest break on offer: under this much time left, BR-2 shortens it. */
 const LONGEST_BREAK = 15;
@@ -284,12 +287,110 @@ function Recovery({ session, onDismissed }: { session: SnapshotSession; onDismis
   );
 }
 
-function Muted({ mutedUntil }: { mutedUntil: number }) {
+/**
+ * FR-I5's action set, shown while a check-in is waiting (`status === "drifted"`).
+ *
+ * UX_GUIDELINES F4 gives the notification two buttons and the panel the whole set, so
+ * this is where "Back to task", "This is relevant", a break, a mute and ending the
+ * session all live. Every one of them is an ordinary button in the document order, so
+ * the card is reachable and operable by keyboard with no key handling of its own (2.1.1);
+ * the break chooser and the end-session confirm are the components the other views use,
+ * so focus behaves the same way here as everywhere else.
+ *
+ * **One of them depends on an id the panel may not have.** A response names the
+ * intervention it answers, and the snapshot carries that id only while the check-in's
+ * own episode is open and the worker that delivered it is the one that published. After
+ * a worker restart it is absent — but "Back to task" stays live anyway (D-074): going
+ * back to the task is *navigation*, not a response, and the contract already carries
+ * `recovery.focusLastTab` for it, so the panel falls back to that and skips only the
+ * response-recording. (An earlier version of this comment said the action went
+ * `aria-disabled` without an id; D-074 reversed that, and
+ * `tests/unit/ui/checkin.test.tsx` asserts `aria-disabled` is null on this path.)
+ * "This is relevant" is the one that does what every unimplemented control in this panel
+ * does — `aria-disabled`, in the tab order, with its reason read out: it goes through
+ * `session.addRelevant`, which this build does not have.
+ */
+function CheckIn({
+  session,
+  run,
+  failed,
+  onBreak,
+}: {
+  session: SnapshotSession;
+  run: Run;
+  failed: string | null;
+  onBreak: () => void;
+}) {
+  const checkIn = session.checkIn;
+  return (
+    <div className="fb-card">
+      <p className="fb-muted">{format("panel.checkIn", { task: session.taskLabel })}</p>
+      <ul className="fb-menu">
+        <li>
+          <button
+            type="button"
+            className="fb-btn fb-btn-primary"
+            onClick={() => {
+              // With a check-in to name, the response is recorded as well as acted on.
+              // Without one — the worker restarted, and the `pending` it had was dropped
+              // uncounted (D-069) — the navigation still happens through
+              // `recovery.focusLastTab`, and nothing is recorded, because there is no
+              // intervention left to record it against and inventing one would be a
+              // false record. Going back to the task is not a favour the panel withholds
+              // for want of an id.
+              if (checkIn === undefined) void run("back", "recovery.focusLastTab", {});
+              else
+                void run("back", "intervention.respond", { interventionId: checkIn.interventionId, response: "back" });
+            }}
+          >
+            {format("action.back")}
+          </button>
+          {failed === "back" && <CommandFailed />}
+        </li>
+        <NotYet label={format("action.relevant")} />
+        <li>
+          <button type="button" className="fb-btn" onClick={onBreak}>
+            {format("action.break")}
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="fb-btn"
+            onClick={() => {
+              void run("mute", "mute.set", { minutes: MUTE_MINUTES });
+            }}
+          >
+            {format("action.mute")}
+          </button>
+          {failed === "mute" && <CommandFailed />}
+        </li>
+        <li>
+          <EndSession run={run} failed={failed} />
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function Muted({ mutedUntil, run, failed }: { mutedUntil: number; run: Run; failed: string | null }) {
   return (
     <div className="fb-field">
       <p className="fb-muted">{format("mute.status", { time: formatClock(mutedUntil) })}</p>
       <ul className="fb-menu">
-        <NotYet label={format("mute.unmute")} />
+        <li>
+          <button
+            type="button"
+            className="fb-btn"
+            onClick={() => {
+              // BR-7: 0 is "unmute". The user's own choice takes effect at once (§1.4).
+              void run("unmute", "mute.set", { minutes: 0 });
+            }}
+          >
+            {format("mute.unmute")}
+          </button>
+          {failed === "unmute" && <CommandFailed />}
+        </li>
       </ul>
     </div>
   );
@@ -329,7 +430,17 @@ function ActiveView({
         run={run}
         failed={failed}
       />
-      {session.mutedUntil !== undefined && <Muted mutedUntil={session.mutedUntil} />}
+      {session.mutedUntil !== undefined && <Muted mutedUntil={session.mutedUntil} run={run} failed={failed} />}
+      {session.status === "drifted" && (
+        <CheckIn
+          session={session}
+          run={run}
+          failed={failed}
+          onBreak={() => {
+            setBreaking(true);
+          }}
+        />
+      )}
       {session.status === "recovering" && <Recovery session={session} onDismissed={focusHeading} />}
       <div className="fb-controls">
         {breaking ? (
@@ -387,7 +498,18 @@ function ActiveView({
               </button>
               {failed === "extend" && <CommandFailed />}
             </li>
-            <NotYet label={format("action.mute")} />
+            <li>
+              <button
+                type="button"
+                className="fb-btn"
+                onClick={() => {
+                  void run("mute", "mute.set", { minutes: MUTE_MINUTES });
+                }}
+              >
+                {format("action.mute")}
+              </button>
+              {failed === "mute" && <CommandFailed />}
+            </li>
             <NotYet label={format("label.viewRecorded")} />
             <li>
               <EndSession run={run} failed={failed} />
@@ -531,6 +653,7 @@ export function SessionViews({ snapshot }: { snapshot: UiSnapshot & { session: S
     <Page heading={format("panel.session.title")} headingRef={heading}>
       <StatusLine statusKey={statusKeyFor(session)} />
       <Monitoring />
+      <Notices notices={snapshot.notices} />
       <SessionBody snapshot={snapshot} run={run} failed={failed} focusHeading={focusHeading} />
     </Page>
   );

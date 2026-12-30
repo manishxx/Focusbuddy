@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { format, type MessageKey } from "../../core/messages";
-import type { SnapshotSession, SnapshotStatus } from "../../core/session";
+import type { NoticeCode, SnapshotSession, SnapshotStatus } from "../../core/session";
 import type { Attention } from "../../core/types";
 import { CommandError, send, type PanelCommandType } from "../shared/client";
 
@@ -17,6 +17,16 @@ const STATUS_KEYS: Readonly<Record<SnapshotStatus, MessageKey>> = {
   drifted: "status.drifted",
   recovering: "status.recovering",
   excluded: "status.excluded",
+};
+
+const NOTICE_KEYS: Readonly<Record<NoticeCode, MessageKey>> = {
+  notifications_unavailable: "notice.notifications_unavailable",
+  alert_channel_unavailable: "notice.alert_channel_unavailable",
+  overlay_permission_missing: "notice.overlay_permission_missing",
+  overlay_unavailable_page: "notice.overlay_unavailable_page",
+  storage_error: "notice.storage_error",
+  prefs_reset: "notice.prefs_reset",
+  safe_mode: "notice.safe_mode",
 };
 
 const ATTENTION_KEYS: Readonly<Record<Exclude<Attention, "ACTIVE_INPUT">, MessageKey>> = {
@@ -106,6 +116,29 @@ export function StatusLine({ statusKey }: { statusKey: MessageKey }) {
         {announced ? words : ""}
       </span>
     </>
+  );
+}
+
+/**
+ * The engine's notices for this wake (API_CONTRACTS §6), in words from the bank.
+ *
+ * Until Day 15 nothing rendered them at all, so `notifications_unavailable` — the one
+ * that tells a user *why* their check-ins are only appearing here — was published and
+ * never shown. D-067's `alert_channel_unavailable` would have been the second. Each
+ * code appears at most once in the snapshot (the engine de-duplicates), so each line is
+ * shown once; the region is a `role="status"` so one arriving mid-session is announced
+ * rather than appearing silently (UX_GUIDELINES §4).
+ */
+export function Notices({ notices }: { notices: readonly { code: NoticeCode }[] }) {
+  if (notices.length === 0) return null;
+  return (
+    <section className="fb-notices" role="status" aria-label={format("panel.notices")}>
+      {notices.map((n) => (
+        <p className="fb-notice" key={n.code}>
+          {format(NOTICE_KEYS[n.code])}
+        </p>
+      ))}
+    </section>
   );
 }
 

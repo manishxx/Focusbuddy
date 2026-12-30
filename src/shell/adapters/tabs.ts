@@ -36,6 +36,15 @@ export interface TabsPort {
   queryActive(windowId: number): Promise<TabInfo[]>;
 }
 
+/**
+ * FR-R2: bring one tab to the front. Used only for "Back to task", which names a tab the
+ * product itself recorded as the last RELEVANT one. `false` means the tab has gone away
+ * — which is not a failure: the response is still recorded, and nothing is focused.
+ */
+export interface TabFocusPort {
+  focus(tabId: number): Promise<boolean>;
+}
+
 export interface WindowsPort {
   /** The last focused window, or null when there is none. */
   getLastFocused(): Promise<WindowInfo | null>;
@@ -56,6 +65,23 @@ export const chromeTabs: TabsPort = {
   queryActive: async (windowId) => {
     const tabs = await chrome.tabs.query({ active: true, windowId });
     return tabs.map(tabInfo);
+  },
+};
+
+/**
+ * `tabs.update` then `windows.update`: the tab is made active in its window, and its
+ * window is brought forward. A tab that has been closed rejects, and a rejection is "it
+ * is not there any more".
+ */
+export const chromeTabFocus: TabFocusPort = {
+  focus: async (tabId) => {
+    try {
+      const tab = await chrome.tabs.update(tabId, { active: true });
+      if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+      return true;
+    } catch {
+      return false;
+    }
   },
 };
 

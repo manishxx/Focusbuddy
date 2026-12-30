@@ -12,6 +12,7 @@
  * Replies carry error codes only, never free text.
  */
 import { DEFAULT_PLANNED_MIN, parseIntent, SITES, TEXT_MAX } from "../../core/parser";
+import { createResponder, type Responder } from "./respond";
 import { SESSION_COMMAND_TYPES, type ErrorCode, type SessionCommandType } from "../../core/session";
 import { DEFAULT_PREFERENCES } from "../../core/storage/defaults";
 import { trySnapshot } from "../../core/storage/snapshot";
@@ -85,6 +86,12 @@ export type RouterDeps = {
   deleteAll?: (options: {
     resetPreferences: boolean;
   }) => Promise<{ failed: readonly string[]; canRevokeHost: boolean }>;
+  /**
+   * FR-R2: brings the last RELEVANT tab to the front for "Back to task". Absent (tests,
+   * or a build with no tabs adapter) means the response is still recorded and nothing is
+   * focused — a response is never refused because a tab could not be raised.
+   */
+  focusTab?: (tabId: number) => Promise<boolean>;
 };
 
 /** API_CONTRACTS §3: `data.deleteAll` takes exactly `{resetPreferences: boolean}`. */
@@ -156,6 +163,13 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
   /** null when storage couldn't be opened (D-023: the reply is storage_error). */
   const engineOrNull = (): Promise<Engine | null> => deps.engine().catch(() => null);
 
+  /** `intervention.respond`, shared with the notification buttons (src/shell/messaging/respond.ts). */
+  const responder: Responder = createResponder({
+    engine: engineOrNull,
+    ...(deps.focusTab !== undefined && { focusTab: deps.focusTab }),
+    now: deps.now ?? (() => Date.now()),
+  });
+
   /**
    * The preferred mode for parse.intent, or null to use the built-in default. Racing a
    * timer keeps a pure command from waiting on storage (review F14).
@@ -179,6 +193,28 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+  }
+
+  /**
+   * `recovery.focusLastTab` (FR-R2, API_CONTRACTS v1.1): brings the last RELEVANT tab to
+   * the front, or `not_found` when there is none, it has gone away, or there is nothing
+   * to focus it with.
+   *
+   * It names no intervention on purpose. "Back to task" is navigation, and the panel can
+   * need it when it has no check-in id to name — after a worker restart the `pending` was
+   * dropped uncounted (D-069), so there is no intervention to record a response against
+   * and recording one anyway would be a false record. The user still gets the action.
+   */
+  async function focusLastTab(): Promise<boolean> {
+    if (deps.focusTab === undefined) return false;
+    const engine = await engineOrNull();
+    if (engine === null) return false;
+    const tabId = await engine.run(async (repos) => {
+      const read = await repos.active.get();
+      return "state" in read ? read.state.lastRelevant?.tabId : undefined;
+    });
+    if (tabId === undefined) return false;
+    return deps.focusTab(tabId).catch(() => false);
   }
 
   async function dispatch(env: Envelope): Promise<Reply> {
@@ -226,6 +262,14 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
       const out = await deps.deleteAll({ resetPreferences: parsed.resetPreferences });
       // AC-12: the reply says what failed, so the page can tell the user plainly.
       return { id, ok: true, data: { failed: [...out.failed], canRevokeHost: out.canRevokeHost } };
+    }
+    if (type === "recovery.focusLastTab") {
+      if (!isEmptyObject(payload)) return err(id, "invalid_message");
+      return (await focusLastTab()) ? { id, ok: true } : err(id, "not_found");
+    }
+    if (type === "intervention.respond") {
+      const out = await responder.respond(payload);
+      return out.ok ? { id, ok: true } : err(id, out.error);
     }
     if (CONTRACT_TYPES.includes(type)) return err(id, "not_implemented");
     return err(id, "unknown_type");

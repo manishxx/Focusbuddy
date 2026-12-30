@@ -10,10 +10,11 @@ import type { ErrorCode, SessionCommandType } from "../../core/session";
 import { isPlainObject } from "../../core/storage/validate";
 
 /**
- * `mute.set` is listed by PANEL_SPEC §2.2 but is `not_implemented` in the router today, so
- * no control sends it; see the Day 13 report.
+ * Day 15: `mute.set` is a session command now (it writes `policy.mutedUntil`), and
+ * `intervention.respond` answers a waiting check-in (FR-I5). Both are implemented in the
+ * router, so the panel may name them.
  */
-export type PanelCommandType = SessionCommandType | "parse.intent" | "mute.set";
+export type PanelCommandType = SessionCommandType | "parse.intent" | "intervention.respond" | "recovery.focusLastTab";
 
 /** A reply with `ok: false`, carrying the contract's error code and nothing else. */
 export class CommandError extends Error {

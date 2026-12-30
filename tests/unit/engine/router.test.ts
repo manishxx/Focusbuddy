@@ -149,7 +149,9 @@ describe("dispatch (§3)", () => {
   });
   it("other contract types → not_implemented; unknown types → unknown_type", async () => {
     const { router } = await setup();
-    for (const t of ["mute.set", "prefs.update", "data.deleteAll"]) {
+    // Day 15 implemented `mute.set` (as a session command) and `intervention.respond`,
+    // so neither is in this list any more; `tests/unit/engine/alerts.test.ts` covers them.
+    for (const t of ["prefs.update", "data.deleteAll", "notify.test", "summary.get"]) {
       // data.deleteAll is not_implemented only when no flow is wired (the test below
       // wires one); every other unbuilt contract type stays not_implemented.
       expect(await router.handle(msg(t), page())).toEqual({ id: "req-1", ok: false, error: "not_implemented" });

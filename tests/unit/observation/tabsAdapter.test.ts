@@ -4,7 +4,7 @@
 // passed (the tab list must come from tabs.query, the one call allowed to see URLs), and
 // optional fields stay absent rather than becoming `undefined`.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chromeTabs, chromeWindowsPort, OBSERVED_WINDOW_TYPES } from "../../../src/shell/adapters/tabs";
+import { chromeTabFocus, chromeTabs, chromeWindowsPort, OBSERVED_WINDOW_TYPES } from "../../../src/shell/adapters/tabs";
 
 type ChromeStub = {
   tabs: { query: (q: unknown) => Promise<unknown[]> };
@@ -100,5 +100,42 @@ describe("chromeWindowsPort", () => {
     expect(w).toEqual({ id: 3, focused: false, incognito: true });
     expect(w !== null && "type" in w).toBe(false);
     expect(OBSERVED_WINDOW_TYPES).toEqual(["normal", "app"]);
+  });
+});
+
+describe("chromeTabFocus (FR-R2)", () => {
+  it("activates the tab and brings its window forward", async () => {
+    const calls: unknown[] = [];
+    globals.chrome = {
+      tabs: {
+        query: () => Promise.resolve([]),
+        update: (tabId: number, props: unknown) => {
+          calls.push(["tabs.update", tabId, props]);
+          return Promise.resolve({ windowId: 12 });
+        },
+      },
+      windows: {
+        getLastFocused: () => Promise.resolve({ id: 1, focused: true, incognito: false }),
+        WINDOW_ID_NONE: -1,
+        update: (windowId: number, props: unknown) => {
+          calls.push(["windows.update", windowId, props]);
+          return Promise.resolve({});
+        },
+      },
+    } as unknown as ChromeStub;
+    expect(await chromeTabFocus.focus(9)).toBe(true);
+    // Both halves: a tab made active in a window nobody can see is not "back to task".
+    expect(calls).toEqual([
+      ["tabs.update", 9, { active: true }],
+      ["windows.update", 12, { focused: true }],
+    ]);
+  });
+
+  it("a tab that has gone away is `false`, not a rejection", async () => {
+    globals.chrome = {
+      tabs: { query: () => Promise.resolve([]), update: () => Promise.reject(new Error("No tab with id")) },
+      windows: { getLastFocused: () => Promise.resolve(null), WINDOW_ID_NONE: -1 },
+    } as unknown as ChromeStub;
+    expect(await chromeTabFocus.focus(9)).toBe(false);
   });
 });

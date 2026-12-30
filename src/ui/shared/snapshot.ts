@@ -33,7 +33,7 @@ const SESSION_REQUIRED = [
   "attention",
   "status",
 ] as const;
-const SESSION_OPTIONAL = ["awaySince", "nextStep", "pausedAt", "breakEndsAt", "mutedUntil"] as const;
+const SESSION_OPTIONAL = ["awaySince", "nextStep", "pausedAt", "breakEndsAt", "mutedUntil", "checkIn"] as const;
 
 const STATES: readonly SnapshotSession["state"][] = ["ACTIVE", "PAUSED", "ON_BREAK", "ENDING"];
 const MODES: readonly Mode[] = ["gentle", "adaptive", "strict"];
@@ -41,6 +41,7 @@ const ATTENTIONS: readonly Attention[] = ["ACTIVE_INPUT", "IDLE", "LOCKED", "BRO
 const STATUSES: readonly SnapshotStatus[] = ["on_task", "unsure", "drift_pending", "drifted", "recovering", "excluded"];
 const NOTICE_CODES: readonly NoticeCode[] = [
   "notifications_unavailable",
+  "alert_channel_unavailable",
   "overlay_permission_missing",
   "overlay_unavailable_page",
   "storage_error",
@@ -63,6 +64,12 @@ function validNotice(v: unknown): v is Notice {
   return NOTICE_CODES.some((c) => c === v.code) && isNum(v.at);
 }
 
+/** The waiting check-in a response may name (FR-I5). A wrong shape is no check-in. */
+function validCheckIn(v: unknown): boolean {
+  if (!isPlainObject(v) || !keysFit(v, ["interventionId", "level"], [])) return false;
+  return isText(v.interventionId) && v.interventionId !== "" && (v.level === 1 || v.level === 2 || v.level === 3);
+}
+
 function validSession(v: unknown): v is SnapshotSession {
   if (!isPlainObject(v) || !keysFit(v, SESSION_REQUIRED, SESSION_OPTIONAL)) return false;
   if (!isText(v.id) || v.id === "" || !isText(v.taskLabel) || !isText(v.objective)) return false;
@@ -73,6 +80,7 @@ function validSession(v: unknown): v is SnapshotSession {
   if (!ATTENTIONS.some((a) => a === v.attention)) return false;
   if (!STATUSES.some((s) => s === v.status)) return false;
   if (v.nextStep !== undefined && !isText(v.nextStep)) return false;
+  if (v.checkIn !== undefined && !validCheckIn(v.checkIn)) return false;
   for (const k of ["awaySince", "pausedAt", "breakEndsAt", "mutedUntil"] as const)
     if (v[k] !== undefined && !isNum(v[k])) return false;
   return true;

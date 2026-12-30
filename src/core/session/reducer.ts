@@ -10,10 +10,22 @@
  * break and continue entries are per occurrence: a new break, a break extension
  * (BR-3 reset) or a new absence auto-pause clears them.
  */
+import { type MessageKey, variantCount } from "../messages";
 import type { Observation } from "../observation/types";
+import { HOUR_MS } from "../policy";
+import type { AlertDecision } from "../policy";
 import { SEGMENT_CAP } from "../storage/limits";
-import { HOSTLESS_REASONS } from "../storage/validate";
-import type { ActiveSession, ActiveState, EndReason, Notified, Segment } from "../types";
+import { HOSTLESS_REASONS, LIMITS } from "../storage/validate";
+import type {
+  ActiveSession,
+  ActiveState,
+  DeliveryChannel,
+  EndReason,
+  InterventionLevel,
+  InterventionRecord,
+  Notified,
+  Segment,
+} from "../types";
 import { type AttentionSignals, DEFAULT_SIGNALS, deriveAttention, isAbsent, withSignals } from "./attention";
 import {
   closeDrift,
@@ -23,7 +35,7 @@ import {
   evaluateDrift,
   onTaskDrift,
 } from "./drift";
-import { parseEmpty, parseMinutes, parseNote, parseStartPayload } from "./draft";
+import { parseEmpty, parseMinutes, parseMute, parseNote, parseStartPayload } from "./draft";
 import { alarmsFor, clearAllAlarms, notificationIds, presentation } from "./present";
 import {
   AWAY_AUTO_PAUSE_MS,
@@ -42,8 +54,10 @@ import {
   TICK_PERIOD_MIN,
 } from "./time";
 import type {
+  ConfirmOutcome,
   Effect,
   ErrorCode,
+  FxVars,
   ReduceContext,
   ReduceResult,
   SessionCommand,
@@ -123,7 +137,12 @@ function withDrift(st: ActiveState, r: DriftResult, announce = true): { state: A
   };
   const effects: Effect[] =
     announce && r.recovered && r.episodeId !== undefined
-      ? [{ type: "ShowRecovery", sessionId: st.session.id, episodeId: r.episodeId }]
+      ? [
+          // The check-in is over: the user came back, which is the answer it was asking
+          // for. Clearing it first means the two notifications never sit side by side.
+          { type: "ClearNotification", id: notificationIds(st.session.id).alert },
+          { type: "ShowRecovery", sessionId: st.session.id, episodeId: r.episodeId },
+        ]
       : [];
   return { state, effects };
 }
@@ -147,6 +166,230 @@ function show(st: ActiveState | null, ctx: Ctx): Effect[] {
   return [...presentation(st, ctx.at, ctx.privateNotifications), { type: "PublishSnapshot" }];
 }
 
+// ---- interventions (ALERT_SPEC §3, §4; FR-I5, FR-I7, FR-I12) ----
+
+/**
+ * The hourly window, pruned, with this delivery appended. Pruning on write keeps the
+ * record small and keeps the hourly count honest after a worker restart — a read-time
+ * prune would leave a stored array that the 50-entry cap could eventually reject.
+ */
+function withDelivery(deliveredAt: readonly number[], at: number): number[] {
+  return [...deliveredAt.filter((t) => t > at - HOUR_MS), at].slice(-LIMITS.deliveredAt);
+}
+
+/**
+ * The copy for one check-in (UX_GUIDELINES §3 F4). `generic` is `privateNotifications`
+ * (FR-I12) and drops every placeholder, exactly as the start and recovery notifications
+ * do; the lint already guarantees each of these keys has a `.generic` sibling.
+ *
+ * Level 2 and 3 are decided but never delivered in this build (ALERT_SPEC §6), so their
+ * copy is reached only when a policy asks for a level the ladder cannot clamp — the
+ * reducer renders what it is told to render rather than second-guessing the decision.
+ */
+function alertCopy(
+  st: ActiveState,
+  level: InterventionLevel,
+  repeat: number,
+  generic: boolean,
+): { titleKey: MessageKey; bodyKey: MessageKey; variant: number; vars: FxVars } {
+  const task = st.session.taskLabel;
+  const nextStep = (st.session.nextStep ?? "").trim();
+  if (level >= 2) {
+    if (generic) return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body.generic", variant: 0, vars: {} };
+    if (nextStep === "")
+      return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body.noNext", variant: 0, vars: { task } };
+    return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body", variant: 0, vars: { task, nextStep } };
+  }
+  // A repeat inside the same episode never opens a fresh conversation (§1.3).
+  const bodyKey: MessageKey =
+    repeat > 0 ? (generic ? "nudge.repeat.generic" : "nudge.repeat") : generic ? "nudge.l1.generic" : "nudge.l1";
+  // Rotated across the session, not within the episode: `repeat` is 0 for every first
+  // alert, so rotating on it would make every session open with the same sentence.
+  const variant = st.policy.sessionCount % variantCount(bodyKey);
+  return { titleKey: "nudge.title", bodyKey, variant, vars: generic ? {} : { task } };
+}
+
+/**
+ * How a delivery ended, for the record's channel list. `shown` and `failed` are the two
+ * `confirm` outcomes; `attempted` is §4.4's survivor — a `pending` carrying
+ * `attemptedAt` that the worker never got to settle (D-080). It is deliberately **not**
+ * part of `ConfirmOutcome`: nothing sends it as an input, and widening the input union
+ * would let a message from outside claim it.
+ */
+type DeliveryOutcome = ConfirmOutcome | "attempted";
+
+/**
+ * The channels a given outcome actually drove (D-082a). The rule is one line long: a
+ * channel is named here **iff** the branch that settles that outcome emits the effect
+ * which drives it.
+ *
+ * - `shown`: `confirm` emits `show()` (SetBadge + PublishSnapshot) and Chrome returned
+ *   an id for the notification, so all three carried it.
+ * - `failed`: the branch emits `RaiseNotice` and `PublishSnapshot` and **no** `show()`,
+ *   so there is no `SetBadge` and the badge never changed. v1 named `"badge"` here and
+ *   the record claimed a channel that carried nothing — and D-077's reasoning leaned on
+ *   that claim. The panel stays: the snapshot really is published.
+ * - `attempted`: the startup settle emits `show()`, so the badge and the panel carry it
+ *   now. `"notification"` is **absent on purpose**: Chrome was *asked*, which is all
+ *   `attemptedAt` records, and nobody can say it was shown. Claiming it would be the
+ *   same untruth this table exists to remove.
+ */
+const DELIVERED_VIA: Readonly<Record<DeliveryOutcome, readonly DeliveryChannel[]>> = Object.freeze({
+  shown: Object.freeze(["badge", "panel", "notification"] as const),
+  failed: Object.freeze(["panel"] as const),
+  attempted: Object.freeze(["badge", "panel"] as const),
+});
+
+/** DATA_MODEL §2: no host, no title, and the channels that actually carried it. */
+function interventionRecord(
+  st: ActiveState,
+  pending: NonNullable<ActiveState["pending"]>,
+  outcome: DeliveryOutcome,
+): InterventionRecord {
+  return {
+    sessionId: st.session.id,
+    id: pending.interventionId,
+    episodeId: pending.episodeId,
+    level: pending.level,
+    createdAt: pending.createdAt,
+    deliveredVia: [...DELIVERED_VIA[outcome]],
+  };
+}
+
+/**
+ * Asks the policy whether this evaluation deserves a check-in, and writes `pending` if
+ * it does (ALERT_SPEC §4.1: `pending` and **nothing else**; the counters move when the
+ * delivery settles).
+ *
+ * **Where this is called from, and why it is not inside `withDrift`.** `withDrift`
+ * applies a drift *result*, and returns the state it was given when the evaluation
+ * moved nothing — which is the rule that keeps "a tick that changes nothing writes
+ * nothing" true. A repeat, however, becomes due precisely when nothing has moved: the
+ * phase is still DRIFTED, the accumulator is held at its crossing value, and all that
+ * changed is that the cooldown expired. Putting the call inside `withDrift` would make
+ * every repeat wait for the next *context change*, so a user sitting on one irrelevant
+ * page — the exact case the ladder exists for — would be alerted once and never again.
+ * It is called instead from the two evaluation paths an ACTIVE session has, after the
+ * drift result is applied: `observation` and `tick`. The tick runs every 30 s, so a
+ * repeat is at most one tick late, and every path still publishes what Day 14's D-061
+ * made it publish — this adds effects, and removes none.
+ */
+function alertFor(st: ActiveState, ctx: Ctx): { state: ActiveState; effects: Effect[] } {
+  const decide = ctx.decideAlert;
+  const none = { state: st, effects: [] };
+  if (decide === undefined || st.session.state !== "ACTIVE") return none;
+  let decision: AlertDecision;
+  try {
+    decision = decide(st, ctx.at);
+  } catch {
+    // A policy that threw must not lose the drift evaluation it was asked about: the
+    // engine's own catch would drop the whole input and with it the phase that moved.
+    return { state: st, effects: [{ type: "Diag", code: "E_POLICY_THREW" }] };
+  }
+  if (decision.kind === "silent") return none;
+  const open = st.current;
+  if (open === undefined) {
+    // `pending.tabId` names the tab the check-in is about, and there is no honest value
+    // for it with no open context. Not reachable from the live pipeline (an observation
+    // always leaves one), so it is recorded rather than silently treated as a silence.
+    return { state: st, effects: [{ type: "Diag", code: "E_ALERT_NO_CONTEXT" }] };
+  }
+  const pending: NonNullable<ActiveState["pending"]> = {
+    interventionId: decision.interventionId,
+    episodeId: decision.episodeId,
+    level: decision.level,
+    createdAt: ctx.at,
+    tabId: open.tabId,
+    ...(open.host !== undefined && { host: open.host }),
+  };
+  const copy = alertCopy(st, decision.level, decision.repeat, ctx.privateNotifications);
+  return {
+    state: { ...st, pending, lastSeenAt: ctx.at },
+    effects: [
+      {
+        type: "DeliverAlert",
+        sessionId: st.session.id,
+        interventionId: decision.interventionId,
+        episodeId: decision.episodeId,
+        level: decision.level,
+        ...(decision.clampedFrom !== undefined && { clampedFrom: decision.clampedFrom }),
+        generic: ctx.privateNotifications,
+        ...copy,
+      },
+    ],
+  };
+}
+
+/**
+ * The delivery settled (ALERT_SPEC §4.3). `shown` moves the counters and clears
+ * `pending`; `failed` clears `pending`, moves **nothing**, and raises the notice — a
+ * user who was never actually interrupted has not spent a cap (FR-I10).
+ *
+ * An outcome that names no open `pending` changes nothing. That is the restart case:
+ * D-069 cleared the `pending` at startup, and re-applying its outcome would count a
+ * delivery whose state is long gone.
+ */
+function confirm(st: ActiveState | null, interventionId: string, outcome: ConfirmOutcome, ctx: Ctx): ReduceResult {
+  if (st === null) return ok(null, []);
+  const pending = st.pending;
+  if (pending === undefined || pending.interventionId !== interventionId) return ok(st, []);
+  const settled: ActiveState = { ...st, lastSeenAt: ctx.at };
+  delete settled.pending;
+  const record: Effect = { type: "RecordIntervention", record: interventionRecord(st, pending, outcome) };
+  if (outcome === "failed") {
+    return ok(settled, [
+      record,
+      { type: "RaiseNotice", code: "notifications_unavailable" },
+      { type: "PublishSnapshot" },
+    ]);
+  }
+  const next: ActiveState = {
+    ...settled,
+    policy: {
+      ...st.policy,
+      // Day 20 reads the ladder position from here and needs no migration (§3).
+      level: pending.level,
+      lastDeliveredAt: ctx.at,
+      deliveredAt: withDelivery(st.policy.deliveredAt, ctx.at),
+      sessionCount: st.policy.sessionCount + 1,
+      repeatsByEpisode: {
+        ...st.policy.repeatsByEpisode,
+        [pending.episodeId]: (st.policy.repeatsByEpisode[pending.episodeId] ?? 0) + 1,
+      },
+    },
+  };
+  // `show` is the badge, the tooltip and the snapshot: the check-in badge (`?`) exists
+  // only once a check-in has actually been delivered, so it can only be set here.
+  return ok(next, [record, ...show(next, ctx)]);
+}
+
+/**
+ * FR-I11 / BR-7, and the `mute-and-pause` composite. The user's own choice outranks the
+ * policy (§1.4), so this needs no cooldown, cap or phase check: it applies at once.
+ * `0` unmutes, `-1` mutes until the session's end **as it stands when the mute is set**,
+ * and `alsoPause` pauses in the same reducer pass, which is what makes "muted and
+ * paused" impossible to half-apply.
+ *
+ * D-082b: the instant written here is a snapshot of `endsAt`, and the session's end can
+ * move afterwards. `session.extend` moves it, so the quiet used to stop short of the end
+ * it was asked to run to; `extend` therefore re-pins a mute that is pinned to the end
+ * (see `repinSessionMute`). The comment this replaces claimed an extension already did
+ * not shorten the quiet, which was the opposite of what the code did.
+ */
+function muteSet(st: ActiveState | null, minutes: number, alsoPause: boolean, ctx: Ctx): ReduceResult {
+  if (st === null || st.session.state === "ENDING") return fail(st, "invalid_state");
+  const auto = autoEnd(st, ctx);
+  if (auto !== null) return auto;
+  const s = st.session;
+  const policy = { ...st.policy };
+  if (minutes === 0) delete policy.mutedUntil;
+  else policy.mutedUntil = minutes < 0 ? endsAt(s, ctx.at) : ctx.at + minutes * MINUTE_MS;
+  const muted: ActiveState = { ...st, policy, lastSeenAt: ctx.at };
+  if (!alsoPause || s.state !== "ACTIVE") return ok(muted, show(muted, ctx), { mutedUntil: policy.mutedUntil ?? null });
+  const paused = toPaused(muted, ctx, ctx.at, "pause");
+  return { ...paused, data: { mutedUntil: policy.mutedUntil ?? null } };
+}
+
 // ---- ENDING (§5.1.1 last row) ----
 
 function endingEffects(st: ActiveState, closeFx: readonly Effect[] = []): Effect[] {
@@ -165,6 +408,7 @@ function endingEffects(st: ActiveState, closeFx: readonly Effect[] = []): Effect
     { type: "ClearNotification", id: ids.continue },
     { type: "ClearNotification", id: ids.break },
     { type: "ClearNotification", id: ids.recovery },
+    { type: "ClearNotification", id: ids.alert },
     ...presentation(null, st.lastSeenAt, false),
     { type: "PublishSnapshot" },
   ];
@@ -320,8 +564,11 @@ function toPaused(st: ActiveState, ctx: Ctx, from: number, kind: "pause" | "auto
   return ok(next, [
     ...settled.effects,
     ...closed.effects,
-    // An acknowledgement from before the pause is stale the moment the session pauses.
+    // An acknowledgement from before the pause is stale the moment the session pauses,
+    // and so is a check-in: a notification with "Back to task" on it must not outlive the
+    // session's being runnable. The episode has just been closed, so nothing will answer.
     { type: "ClearNotification", id: notificationIds(s.id).recovery },
+    { type: "ClearNotification", id: notificationIds(s.id).alert },
     { type: "ClearAlarm", name: "fb.tick" },
     { type: "ClearAlarm", name: "fb.sessionEnd" },
     { type: "ScheduleAlarm", name: "fb.stalePause", when: from + STALE_PAUSE_MS },
@@ -456,6 +703,11 @@ function command(
       if (!m.ok) return fail(st, m.error);
       return breakExtend(st, m.value, ctx);
     }
+    case "mute.set": {
+      const m = parseMute(p);
+      if (!m.ok) return fail(st, m.error);
+      return muteSet(st, m.value.minutes, m.value.alsoPause, ctx);
+    }
     case "session.updateNote": {
       const n = parseNote(p);
       if (!n.ok) return fail(st, n.error);
@@ -510,6 +762,32 @@ function command(
   }
 }
 
+/**
+ * D-082b: "mute for the rest of this session" means the session's **natural end**,
+ * however the session is extended — and `muteSet` can only write the end as it stood at
+ * the time, because `policy.mutedUntil` is one instant and there is no field saying what
+ * it was pinned to. So the pin is re-made here, on the one path that moves the end.
+ *
+ * The predicate is exact equality with the end *before* the extension, which is why this
+ * cannot catch an ordinary timed mute by accident in the case that matters: for an
+ * ACTIVE session with no open pause `endsAt` is time-invariant
+ * (`startedAt + totalMs + pausedMs`), so the value `muteSet` stored is the value read
+ * back here, and a 60-minute mute lands on it only if the user asked for exactly the
+ * remaining time. Erring that way adds quiet rather than removing it, which is the
+ * direction §1.1 asks for.
+ *
+ * Known gap, reported rather than widened: a **pause** also moves the end (it adds to
+ * `pausedMs`), and a mute pinned before a pause is not re-pinned when the pause closes.
+ * No alert can fire while a session is paused (`not_active`), so the loss is the tail
+ * after resuming. The ruling names the extension case; the pause case needs its own pass
+ * over every path that closes a pause, and is not quietly bolted on here.
+ */
+function repinSessionMute(next: ActiveState, before: ActiveSession, ctx: Ctx): ActiveState {
+  const pinned = next.policy.mutedUntil;
+  if (pinned === undefined || pinned !== endsAt(before, ctx.at)) return next;
+  return { ...next, policy: { ...next.policy, mutedUntil: endsAt(next.session, ctx.at) } };
+}
+
 function extend(st: ActiveState | null, minutes: number, ctx: Ctx): ReduceResult {
   if (st === null || st.session.state === "ENDING") return fail(st, "invalid_state");
   const auto = autoEnd(st, ctx);
@@ -519,7 +797,7 @@ function extend(st: ActiveState | null, minutes: number, ctx: Ctx): ReduceResult
   const room = Math.max(0, MAX_TOTAL_MIN - s.plannedMin - s.extensionsMin);
   const added = Math.min(minutes, room);
   if (added === 0) return ok(st, [], { cappedAt: endsAt(s, ctx.at) });
-  const next = withSession(st, { extensionsMin: s.extensionsMin + added }, ctx.at);
+  const next = repinSessionMute(withSession(st, { extensionsMin: s.extensionsMin + added }, ctx.at), s, ctx);
   const fx: Effect[] = [];
   if (s.state === "ACTIVE")
     fx.push({ type: "ScheduleAlarm", name: "fb.sessionEnd", when: endsAt(next.session, ctx.at) });
@@ -649,7 +927,17 @@ function tick(st: ActiveState | null, ctx: Ctx): ReduceResult {
   // tick that moved nothing still writes nothing and publishes nothing — `d.state === st`
   // is that test.
   const visible: Effect[] = d.state === st ? [] : [{ type: "PublishSnapshot" }];
-  return ok(next, [...d.effects, ...presentation(next, ctx.at, ctx.privateNotifications), ...visible]);
+  // ALERT_SPEC §4: the policy is asked on every evaluation of an ACTIVE session, not
+  // only on one that moved — see `alertFor` for why a repeat depends on it. A delivery
+  // writes `pending`, so the state is no longer identical and the write happens; a
+  // silence returns the state untouched and this path still writes nothing.
+  const a = alertFor(next, ctx);
+  return ok(a.state, [
+    ...d.effects,
+    ...presentation(a.state, ctx.at, ctx.privateNotifications),
+    ...visible,
+    ...a.effects,
+  ]);
 }
 
 /** The input is untrusted at runtime, whatever its declared type says. */
@@ -794,7 +1082,19 @@ function focus(st: ActiveState | null, input: { focused: boolean; at: number }, 
  * (D-023's "no double counting" rule depends on the value as it was persisted).
  */
 function startup(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceResult {
-  const result = startupInner(st, input, ctx);
+  // ALERT_SPEC §4.4 (D-069, amended by D-080): a `pending` that survived the worker is
+  // never re-shown — re-raising a stale check-in for a drift that may be long over is
+  // worse than missing one — but whether it is *counted* now turns on `attemptedAt`.
+  // Settled first, so every branch below — including the ones that end the session —
+  // works on a state with no half-finished delivery in it.
+  const survivor = settleSurvivor(st, ctx);
+  const result0 = startupInner(survivor.state, input, ctx);
+  // The record and the badge belong to a state that was persisted. If the inner reducer
+  // refused the input, nothing is written, so nothing may be recorded either.
+  const result =
+    survivor.effects.length === 0 || result0.error !== undefined
+      ? result0
+      : { ...result0, effects: [...survivor.effects, ...result0.effects] };
   const state = result.state;
   if (state === null || result.error !== undefined || state.session.state === "ENDING") return result;
   const patch: Partial<AttentionSignals> = {
@@ -817,6 +1117,65 @@ function startup(st: ActiveState | null, input: StartupInput, ctx: Ctx): ReduceR
       ? extra
       : [...extra, { type: "PublishSnapshot" } as const];
   return { ...applied, state: prompted, effects: [...result.effects, ...effects] };
+}
+
+/**
+ * ALERT_SPEC §4.4 (D-080): the state with any surviving `pending` settled, by identity
+ * when there is none. **An attempt that was actually made counts.**
+ *
+ * The two cases are split on the one thing the product actually knows about a survivor:
+ * whether Chrome was ever asked. The shell stamps `pending.attemptedAt` durably,
+ * immediately before it calls `notifications.create` (see `stampAttempt` in
+ * `shell/engine/engine.ts`), so the field is present exactly when the delivery effect
+ * was reached.
+ *
+ * - **`attemptedAt` absent** — the worker died between the persist and the effect, so
+ *   nothing was ever shown. Dropped uncounted, which is what D-069 did for every
+ *   survivor and stays right for this one.
+ * - **`attemptedAt` set** — a notification may well be on the user's screen. Settled
+ *   exactly as a delivery: the record is written and `sessionCount`, `deliveredAt`,
+ *   `lastDeliveredAt` and `repeatsByEpisode` all move, so the cooldown is spent and the
+ *   next tick cannot interrupt the same person again inside it. Dropping it uncounted
+ *   left `lastDeliveredAt` unset and every counter empty, which unbound the cooldown,
+ *   both caps and the three-per-episode limit at once, and left no trace of either
+ *   interruption.
+ *
+ * The counters move to **`attemptedAt`**, not to `ctx.at`. The interruption happened
+ * when Chrome was asked; dating it to the restart would make a worker that was down for
+ * an hour start a fresh ten-minute cooldown now, and would put a stale entry in the
+ * hourly window. In the case this exists for — a worker that dies and comes back inside
+ * a tick — the two are seconds apart and the cooldown is spent either way.
+ *
+ * `show()` is emitted for the same reason `confirm` emits it: the check-in badge exists
+ * only once a check-in has been delivered, and this is the moment this one is. It is
+ * also what makes the record's `"badge"`/`"panel"` channels true rather than asserted.
+ */
+function settleSurvivor(st: ActiveState | null, ctx: Ctx): { state: ActiveState | null; effects: Effect[] } {
+  if (st === null || st.pending === undefined) return { state: st, effects: [] };
+  const pending = st.pending;
+  const dropped = { ...st };
+  delete dropped.pending;
+  const attemptedAt = pending.attemptedAt;
+  if (attemptedAt === undefined) return { state: dropped, effects: [] };
+  const next: ActiveState = {
+    ...dropped,
+    policy: {
+      ...st.policy,
+      // Day 20 reads the ladder position from here, exactly as `confirm` writes it (§3).
+      level: pending.level,
+      lastDeliveredAt: attemptedAt,
+      deliveredAt: withDelivery(st.policy.deliveredAt, attemptedAt),
+      sessionCount: st.policy.sessionCount + 1,
+      repeatsByEpisode: {
+        ...st.policy.repeatsByEpisode,
+        [pending.episodeId]: (st.policy.repeatsByEpisode[pending.episodeId] ?? 0) + 1,
+      },
+    },
+  };
+  return {
+    state: next,
+    effects: [{ type: "RecordIntervention", record: interventionRecord(st, pending, "attempted") }, ...show(next, ctx)],
+  };
 }
 
 /**
@@ -1062,7 +1421,11 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
     // must be published or the user never sees it. `withDrift` returns the state it was
     // given when the evaluation moved nothing, so "an observation that changes nothing
     // writes nothing, and publishes nothing" still holds.
-    return ok(next, d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" }]);
+    const same = alertFor(next, ctx);
+    return ok(same.state, [
+      ...(d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" } as const]),
+      ...same.effects,
+    ]);
   }
 
   // At the cap the open row IS the row the repository will keep extending, and nothing
@@ -1078,7 +1441,11 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
     // must be published or the user never sees it. `withDrift` returns the state it was
     // given when the evaluation moved nothing, so "an observation that changes nothing
     // writes nothing, and publishes nothing" still holds.
-    return ok(next, d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" }]);
+    const capped = alertFor(next, ctx);
+    return ok(capped.state, [
+      ...(d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" } as const]),
+      ...capped.effects,
+    ]);
   }
 
   const effects: Effect[] = [...d.effects];
@@ -1129,7 +1496,8 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
   // consequence of DRIFTED, and neither was wired: the badge carries only the session's
   // existence (`present.ts`, no drift branch), so a drift was invisible in every surface.
   // The engine still publishes nothing when the content is unchanged (`snapshotKey`).
-  return ok(next, [...effects, { type: "PublishSnapshot" }]);
+  const alerted = alertFor(next, ctx);
+  return ok(alerted.state, [...effects, { type: "PublishSnapshot" }, ...alerted.effects]);
 }
 
 function startNotification(id: string, task: string, plannedMin: number, generic: boolean): Effect {
@@ -1160,6 +1528,8 @@ export function reduceSession(state: ActiveState | null, input: SessionInput, co
       return tick(state, ctx);
     case "observation":
       return observation(state, input.obs, ctx);
+    case "confirm":
+      return confirm(state, input.interventionId, input.outcome, ctx);
     case "startup":
       return startup(state, input, ctx);
   }

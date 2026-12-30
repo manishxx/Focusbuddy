@@ -9,9 +9,10 @@
  * segments once no valid session.active exists).
  */
 import { buildSessionRecord } from "../../core/session";
+import type { NoticeCode } from "../../core/session/snapshot";
 import type { ActiveState, EndReason } from "../../core/types";
 import { errorCode } from "../storage/idb";
-import type { SegmentsRepo, SessionsRepo } from "../storage/idbRepos";
+import type { InterventionsRepo, SegmentsRepo, SessionsRepo } from "../storage/idbRepos";
 import type { ActiveRepo } from "../storage/kvRepos";
 import { STORAGE_DELETED } from "../storage/kvLock";
 
@@ -19,6 +20,8 @@ export type SummaryRepos = {
   active: ActiveRepo;
   sessions: SessionsRepo | null;
   segments: SegmentsRepo | null;
+  /** Day 15: the check-ins this session delivered, counted into the summary (FR-I7). */
+  interventions?: InterventionsRepo | null;
 };
 
 export type SummaryOutcome = {
@@ -26,6 +29,12 @@ export type SummaryOutcome = {
   summaryId?: string;
   /** Diag codes (error codes only). */
   codes: string[];
+  /**
+   * Notices for the caller to raise (D-082c). A diag code records a gap for whoever
+   * reads the diag; a notice is the only thing in this product that tells the **user**
+   * the summary they are looking at is missing a part of itself.
+   */
+  notices: NoticeCode[];
   /** True when every step completed (session.active removed). */
   done: boolean;
 };
@@ -36,6 +45,7 @@ export async function buildSummaryAndPurgeRaw(
   repos: SummaryRepos,
 ): Promise<SummaryOutcome> {
   const codes: string[] = [];
+  const notices: NoticeCode[] = [];
   const id = effect.sessionId;
   let step = "E_SUMMARY_READ";
   try {
@@ -43,7 +53,7 @@ export async function buildSummaryAndPurgeRaw(
       codes.push("E_SUMMARY_SAFE_MODE");
       step = "E_SUMMARY_ACTIVE_REMOVE";
       await repos.active.remove();
-      return { codes, done: true };
+      return { codes, notices, done: true };
     }
     let summaryId: string | undefined;
     const existing = await repos.sessions.get(id);
@@ -55,8 +65,25 @@ export async function buildSummaryAndPurgeRaw(
       // of the session is in the rows this reads.
       step = "E_SUMMARY_READ_SEGMENTS";
       const segments = repos.segments === null ? [] : await repos.segments.listForSession(id);
+      // Aggregate tier: these are not purged below, and they stay with the SessionRecord
+      // (D-022, DATA_MODEL §1). A failed read must not silently report "no check-ins".
+      //
+      // D-082c: returning `[]` under that comment *was* the silent report. There is
+      // nothing else to put in the record — the check-ins cannot be read, so the count
+      // can only be the ones that were — but the gap is no longer invisible: a
+      // `storage_error` notice goes to the panel beside the summary, so the zero the user
+      // sees is accompanied by the reason it may be wrong. The rest of the summary is
+      // true and is still written; dropping it would lose that truth as well.
+      step = "E_SUMMARY_READ_INTERVENTIONS";
+      const interventions = await (repos.interventions ?? null)?.listForSession(id).catch(() => {
+        codes.push("E_SUMMARY_INTERVENTIONS");
+        notices.push("storage_error");
+        return [];
+      });
       step = "E_SUMMARY_WRITE";
-      const written = await repos.sessions.put(buildSessionRecord(state, effect.endReason, effect.endedAt, segments));
+      const written = await repos.sessions.put(
+        buildSessionRecord(state, effect.endReason, effect.endedAt, segments, interventions ?? []),
+      );
       if (written.ok) summaryId = id;
       else codes.push("E_SUMMARY_INVALID");
     } else codes.push("E_SUMMARY_NO_STATE");
@@ -64,10 +91,10 @@ export async function buildSummaryAndPurgeRaw(
     await repos.segments?.deleteForSession(id);
     step = "E_SUMMARY_ACTIVE_REMOVE";
     await repos.active.remove();
-    return { ...(summaryId !== undefined && { summaryId }), codes, done: true };
+    return { ...(summaryId !== undefined && { summaryId }), codes, notices, done: true };
   } catch (error) {
     // "Data was deleted" (DATA_MODEL §8.1) is not a failure worth a diag entry.
     if (errorCode(error, "") !== STORAGE_DELETED) codes.push(errorCode(error, step));
-    return { codes, done: false };
+    return { codes, notices, done: false };
   }
 }

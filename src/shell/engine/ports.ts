@@ -14,9 +14,21 @@ export interface AlarmsPort {
   clear(name: string): Promise<void>;
 }
 
+/**
+ * `buttons` are the check-in's two actions (FR-I5); `requireInteraction` keeps a level-2
+ * notification on screen until it is answered. Both are optional, so every notification
+ * that existed before Day 15 passes exactly what it passed before.
+ */
+export type NotificationContent = {
+  title: string;
+  message: string;
+  buttons?: readonly string[];
+  requireInteraction?: boolean;
+};
+
 export interface NotificationsPort {
   /** Creates or replaces the notification with this id. */
-  create(id: string, content: { title: string; message: string }): Promise<void>;
+  create(id: string, content: NotificationContent): Promise<void>;
   clear(id: string): Promise<void>;
   /** True if a notification with this id is currently shown (review F5). */
   exists(id: string): Promise<boolean>;

@@ -13,10 +13,10 @@ import {
   type ParseWarning,
   type WarningField,
 } from "../../core/parser";
-import type { SessionDraft } from "../../core/session";
+import type { Notice, SessionDraft } from "../../core/session";
 import { isPlainObject } from "../../core/storage/validate";
 import type { Mode } from "../../core/types";
-import { CommandFailed, Disclosure, InlineConfirm, Page, useCommand } from "./parts";
+import { CommandFailed, Disclosure, InlineConfirm, Notices, Page, useCommand } from "./parts";
 import { userText } from "../shared/text";
 
 const MODES: readonly Mode[] = ["gentle", "adaptive", "strict"];
@@ -79,7 +79,20 @@ function Warning({ warning, id }: { warning: ParseWarning; id: string }) {
   );
 }
 
-export function SetUp({ activeTaskLabel }: { activeTaskLabel: string | undefined }) {
+/**
+ * `notices` is rendered on every surface here as well as on the session views. With no
+ * session there is no status row and no session card, so this is the **only** place a
+ * user can be told that storage is in safe mode or that something could not be saved —
+ * and those are precisely the notices that explain why starting a session may not work
+ * (D-067's lesson applied to the other half of the panel).
+ */
+export function SetUp({
+  activeTaskLabel,
+  notices = [],
+}: {
+  activeTaskLabel: string | undefined;
+  notices?: readonly Notice[];
+}) {
   const [text, setText] = useState("");
   const [reply, setReply] = useState<ParsedReply | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -105,6 +118,7 @@ export function SetUp({ activeTaskLabel }: { activeTaskLabel: string | undefined
   if (reply === null) {
     return (
       <Page heading={format("panel.empty.title")}>
+        <Notices notices={notices} />
         <p className="fb-field">
           <label className="fb-label" htmlFor={fieldId}>
             {format("panel.empty.label")}
@@ -148,6 +162,7 @@ export function SetUp({ activeTaskLabel }: { activeTaskLabel: string | undefined
       conflict={conflict}
       interrupted={interrupted}
       activeTaskLabel={activeTaskLabel}
+      notices={notices}
       failed={failed}
       onStarting={() => {
         clear();
@@ -183,6 +198,7 @@ function ConfirmForm({
   conflict,
   interrupted,
   activeTaskLabel,
+  notices,
   failed,
   onStarting,
   onBack,
@@ -194,6 +210,7 @@ function ConfirmForm({
   conflict: boolean;
   interrupted: boolean;
   activeTaskLabel: string | undefined;
+  notices: readonly Notice[];
   failed: string | null;
   onStarting: () => void;
   onBack: () => void;
@@ -270,6 +287,7 @@ function ConfirmForm({
      */
     return (
       <Page heading={format("confirm.title")}>
+        <Notices notices={notices} />
         <InlineConfirm
           question={
             activeTaskLabel === undefined
@@ -297,6 +315,7 @@ function ConfirmForm({
 
   return (
     <Page heading={format("confirm.title")} headingRef={heading}>
+      <Notices notices={notices} />
       <p className="fb-muted">{format("confirm.help")}</p>
       {orphans.map((w) => (
         <Warning key={w.code} warning={w} id={`${ids}-orphan-${w.code}`} />

@@ -30,15 +30,41 @@ export function chromeAlarms(persistAcrossSessions: boolean): AlarmsPort {
   };
 }
 
+/** ALERT_SPEC §4.3 / §6: `chrome.notifications.PermissionLevel.DENIED`, as a plain string. */
+const NOTIFICATIONS_DENIED = "denied";
+
 export const chromeNotifications: NotificationsPort = {
   create: async (id, content) => {
-    await chrome.notifications.create(id, {
+    // A notification Chrome refused to show must not read as one that was shown
+    // (FR-I10, ALERT_SPEC §4.3): `create` resolves with the id it created, and anything
+    // else — a rejection, or no id at all — is a delivery that did not happen.
+    //
+    // D-082d: that test is not enough on its own. When the user has blocked this
+    // extension's notifications, `create` still resolves **with an id** and shows
+    // nothing, so the id alone records a delivery nobody could have seen — and the user
+    // who most needs the `notifications_unavailable` notice is the one who never gets
+    // it. §4.3 named a denied permission as a `failed` cause and §6 said the level was
+    // readable; nothing in the product read it. So it is read here, before the call: a
+    // notification that cannot be shown is not created at all, which also keeps
+    // `getAll()` — and with it `exists()` and `listIds()` — free of ids that stand for
+    // nothing on screen.
+    //
+    // A `getPermissionLevel` that *fails* is read as granted. The question it answers is
+    // "may we interrupt"; refusing to deliver because the answer could not be read would
+    // turn a read failure into silence, and silence is the failure this whole day exists
+    // to prevent.
+    const level = await chrome.notifications.getPermissionLevel().catch(() => "granted");
+    if (level === NOTIFICATIONS_DENIED) throw new Error("E_NOTIFICATION_DENIED");
+    const created = await chrome.notifications.create(id, {
       type: "basic",
       iconUrl: chrome.runtime.getURL("icons/icon128.png"),
       title: content.title,
       message: content.message,
-      priority: 0,
+      priority: content.requireInteraction === true ? 2 : 0,
+      ...(content.requireInteraction !== undefined && { requireInteraction: content.requireInteraction }),
+      ...(content.buttons !== undefined && { buttons: content.buttons.map((title) => ({ title })) }),
     });
+    if (typeof created !== "string" || created === "") throw new Error("E_NOTIFICATION_NOT_SHOWN");
   },
   clear: async (id) => {
     await chrome.notifications.clear(id);

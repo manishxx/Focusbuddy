@@ -3,8 +3,18 @@
  * Effects are plain data: the shell's effect runner turns them into chrome calls.
  */
 import type { MessageKey } from "../messages";
+import type { AlertDecision } from "../policy";
+import type { NoticeCode } from "./snapshot";
 import type { Classification, Observation } from "../observation/types";
-import type { ActiveState, EndReason, IdleStateName, Mode, Segment } from "../types";
+import type {
+  ActiveState,
+  EndReason,
+  IdleStateName,
+  InterventionLevel,
+  InterventionRecord,
+  Mode,
+  Segment,
+} from "../types";
 
 /** Error codes from API_CONTRACTS §1 (plus the two the Day 07 brief names, see the report). */
 export type ErrorCode =
@@ -40,7 +50,15 @@ export type SessionCommandType =
   | "session.updateNote"
   | "break.start"
   | "break.end"
-  | "break.extend";
+  | "break.extend"
+  /**
+   * Day 15 (FR-I11, BR-7). `mute.set` is in API_CONTRACTS §3 beside the session
+   * commands rather than among them, and it is routed as one of them because what it
+   * changes — `policy.mutedUntil`, and with `alsoPause` the session state too — is
+   * reducer state. The composite is one reducer pass, so a mute that pauses can never
+   * be half applied.
+   */
+  | "mute.set";
 
 export const SESSION_COMMAND_TYPES: readonly SessionCommandType[] = [
   "session.start",
@@ -53,6 +71,7 @@ export const SESSION_COMMAND_TYPES: readonly SessionCommandType[] = [
   "break.start",
   "break.end",
   "break.extend",
+  "mute.set",
 ];
 
 /** The payload is untrusted; the reducer validates it per type. */
@@ -80,6 +99,14 @@ export type SessionInput =
   | { kind: "tick" }
   /** One context change of the focused window's active tab (OBSERVATION_SPEC §3.3). */
   | { kind: "observation"; obs: Observation }
+  /**
+   * The outcome of a `DeliverAlert` effect (ALERT_SPEC §4.3). The delivery is persisted
+   * before it is performed, so the counters move on the way **back**: this is the input
+   * that settles `pending`. `shown` moves them, `failed` moves none of them and raises
+   * the `notifications_unavailable` notice. An id that names no open `pending` is a
+   * stale outcome (the worker restarted, D-069 already cleared it) and changes nothing.
+   */
+  | { kind: "confirm"; interventionId: string; outcome: ConfirmOutcome }
   /** Reconciliation (§4, §5.1.1). */
   | StartupInput;
 
@@ -138,11 +165,31 @@ export type ReduceContext = {
    * (D-032 / review C1). Tests open storage with a small cap and pass the same value.
    */
   segmentCap?: number;
+  /**
+   * The intervention policy (ALERT_SPEC §2), with preferences closed over by the shell.
+   *
+   * **Optional, and absent means no check-in is ever delivered** — Day 12's behaviour,
+   * which is the only safe default for a decision this shell performs. It is optional
+   * so that every evaluation path that existed before Day 15 can still be exercised
+   * without one; `createEngine` requires it, so the product cannot lose its alerts by
+   * forgetting to wire it (that is the Day 14 failure mode, in this exact shape).
+   */
+  decideAlert?: AlertPolicy;
 };
 
 /** A message-bank placeholder value. Clock times and durations are formatted by the shell. */
 export type FxVar = string | number | { kind: "clock"; at: number } | { kind: "duration"; ms: number };
 export type FxVars = Readonly<Record<string, FxVar>>;
+
+export type ConfirmOutcome = "shown" | "failed";
+
+/**
+ * The policy as the reducer sees it (ALERT_SPEC §2): preferences, the deliverable
+ * ceiling and the id source are already closed over by the shell, exactly as `classify`
+ * is, so the pure reducer still takes no preferences object and keeps one port shape.
+ * The decision type itself is the policy module's — there is one declaration of it.
+ */
+export type AlertPolicy = (state: ActiveState, now: number) => AlertDecision;
 
 export type AlarmName = "fb.tick" | "fb.sessionEnd" | "fb.breakEnd" | "fb.breakPrompt" | "fb.stalePause";
 
@@ -176,6 +223,41 @@ export type Effect =
    * is its own effect rather than a second append of the same seq.
    */
   | { type: "CloseSegment"; sessionId: string; seq: number; end: number }
+  /**
+   * One check-in (ALERT_SPEC §3, §4.3, FR-I5). The state that owns it — `pending` — is
+   * already persisted when this runs (the engine's persist-before-effects rule), so the
+   * shell may deliver it exactly once and report the outcome back as a `confirm` input.
+   *
+   * The text is a bank key and its values, like `ShowNotification`, and `generic`
+   * carries `privateNotifications` the same way (FR-I12). `clampedFrom` is set by the
+   * policy when the decided level was above what can be delivered; the **shell** turns
+   * that into the `alert_channel_unavailable` notice, because the shell is what knows
+   * which channels exist (D-067).
+   */
+  | {
+      type: "DeliverAlert";
+      sessionId: string;
+      interventionId: string;
+      episodeId: string;
+      level: InterventionLevel;
+      clampedFrom?: InterventionLevel;
+      titleKey: MessageKey;
+      bodyKey: MessageKey;
+      /** Which variant of a rotated key to show (`nudge.l1` has three). */
+      variant: number;
+      vars: FxVars;
+      generic: boolean;
+    }
+  /**
+   * The aggregate-tier record of a check-in (DATA_MODEL §2 `InterventionRecord`),
+   * written once the delivery has settled. It carries no host and no title.
+   */
+  | { type: "RecordIntervention"; record: InterventionRecord }
+  /**
+   * A notice for the next snapshot (API_CONTRACTS §6). The engine holds the notice list
+   * for the wake, so the reducer names the code and the engine decides it is new.
+   */
+  | { type: "RaiseNotice"; code: NoticeCode }
   /** A diagnostic code (error codes only, ARCHITECTURE §10). */
   | { type: "Diag"; code: string };
 

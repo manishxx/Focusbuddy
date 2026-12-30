@@ -25,6 +25,7 @@ export function resolveVars(vars: FxVars): MessageVars {
   return out;
 }
 
-export function text(key: MessageKey, vars: FxVars): string {
-  return format(key, resolveVars(vars));
+/** `variant` picks one of a rotated key's strings (`nudge.l1` has three). */
+export function text(key: MessageKey, vars: FxVars, variant = 0): string {
+  return format(key, resolveVars(vars), variant);
 }
