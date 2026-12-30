@@ -3,7 +3,7 @@
  * (DRIFT_SPEC §1.1); interventions and the context label are still omitted.
  * The snapshot never carries titles or URLs.
  */
-import type { ActiveState, Attention, Mode } from "../types";
+import type { ActiveState, Attention, InterventionLevel, Mode } from "../types";
 import { endsAt, openPause } from "./time";
 
 export type SnapshotStatus = "on_task" | "unsure" | "drift_pending" | "drifted" | "recovering" | "excluded";
@@ -32,6 +32,12 @@ export function statusOf(state: ActiveState): SnapshotStatus {
 
 export type NoticeCode =
   | "notifications_unavailable"
+  /**
+   * D-067: the decided level was above what this build can deliver, so the check-in was
+   * delivered at the highest level that exists and the user is told. Raised by the
+   * shell, which is what knows which channels there are (ALERT_SPEC §0, §3).
+   */
+  | "alert_channel_unavailable"
   | "overlay_permission_missing"
   | "overlay_unavailable_page"
   | "storage_error"
@@ -56,6 +62,19 @@ export type SnapshotSession = {
   attention: Attention;
   status: SnapshotStatus;
   mutedUntil?: number;
+  /**
+   * The check-in the panel can answer (FR-I5). Present only while a check-in is waiting
+   * — `status === "drifted"` — and only for the drift episode that is open now, so a
+   * response can never name an intervention from an episode that is over.
+   *
+   * It is **not** read from `ActiveState`: `pending` is cleared the moment the delivery
+   * settles (ALERT_SPEC §4.3), and the panel has to be able to answer a check-in long
+   * after that, including one whose notification never appeared. The id is threaded
+   * through `buildSnapshot` by the engine, exactly as `lastSummaryId` is, and survives a
+   * worker restart the same way — through the published snapshot (ALERT_SPEC has no rule
+   * for this; see the D15-B2 report).
+   */
+  checkIn?: { interventionId: string; level: InterventionLevel };
 };
 
 export type UiSnapshot = {
@@ -75,6 +94,8 @@ export function buildSnapshot(
   notices: readonly Notice[],
   lastSummaryId: string | undefined,
   at: number,
+  /** The last check-in the shell attempted, shown while its own episode is still open. */
+  lastIntervention?: { interventionId: string; episodeId: string; level: InterventionLevel },
 ): UiSnapshot {
   const base = {
     v: 1 as const,
@@ -106,6 +127,11 @@ export function buildSnapshot(
     ...(open !== undefined && (s.state === "PAUSED" || s.state === "ON_BREAK") && { pausedAt: open.from }),
     ...(s.state === "ON_BREAK" && s.breakEndsAt !== undefined && { breakEndsAt: s.breakEndsAt }),
     ...(state.policy.mutedUntil !== undefined && { mutedUntil: state.policy.mutedUntil }),
+    ...(lastIntervention !== undefined &&
+      statusOf(state) === "drifted" &&
+      lastIntervention.episodeId === state.drift.episodeId && {
+        checkIn: { interventionId: lastIntervention.interventionId, level: lastIntervention.level },
+      }),
   };
   return { ...base, session };
 }

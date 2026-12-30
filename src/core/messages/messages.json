@@ -223,6 +223,9 @@
     "label.modeAdaptive": "Adaptive",
     "label.modeStrict": "Strict",
     "label.dismiss": "Dismiss",
-    "label.openSettings": "Settings"
+    "label.openSettings": "Settings",
+    "notice.alert_channel_unavailable": "Sounds and full-page reminders aren't in this version, so check-ins arrive as notifications.",
+    "panel.checkIn": "This tab doesn't look like part of {task}. Pick what fits.",
+    "panel.notices": "Worth knowing"
   }
 }

@@ -48,6 +48,9 @@ function expectEnding(r: ReturnType<typeof run>, reason: string) {
     `fb.break.${st.session.id}`,
     // Day 12: the recovery acknowledgement is a session notification like the others.
     `fb.recovery.${st.session.id}`,
+    // Day 15: so is the check-in (ALERT_SPEC §3). An ended session must leave none of
+    // its notifications on screen, and a check-in is the one that carries buttons.
+    `fb.alert.${st.session.id}`,
   ]);
   expect(badge(r.effects)).toEqual({ type: "SetBadge", text: "" });
   expect(title(r.effects)).toMatchObject({ key: "tooltip.none" });

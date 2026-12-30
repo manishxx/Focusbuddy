@@ -23,7 +23,9 @@ export function App() {
   // ENDING never reaches a page (the builder publishes `session: null` for it); if one
   // ever did, it is not a session the panel can act on.
   if (snapshot === null || session === null || session.state === "ENDING") {
-    return <SetUp activeTaskLabel={session?.taskLabel} />;
+    // The notices follow the user, not the session: with no session the SetUp surface is
+    // the only one that can carry `safe_mode` or `storage_error` (see `SetUp`).
+    return <SetUp activeTaskLabel={session?.taskLabel} notices={snapshot?.notices ?? []} />;
   }
   return <SessionViews snapshot={{ ...snapshot, session }} />;
 }

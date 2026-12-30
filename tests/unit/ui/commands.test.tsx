@@ -135,7 +135,8 @@ describe("the active view's controls (§4.2)", () => {
     const fake = await session({});
     const u = user();
     await u.click(screen.getByRole("button", { name: format("label.more") }));
-    for (const label of [format("action.mute"), format("label.viewRecorded")]) {
+    // Day 15 implemented Mute, so "View what's recorded" is the one left in this menu.
+    for (const label of [format("label.viewRecorded")]) {
       const item = screen.getByRole("button", { name: label });
       // M3: `aria-disabled`, not `disabled`, so Tab still reaches it and the reason is read
       // out with it. A `disabled` button is skipped and announces nothing at all.
@@ -147,7 +148,7 @@ describe("the active view's controls (§4.2)", () => {
       // Reachable, but it still does nothing.
       await u.click(item);
     }
-    expect(screen.getAllByText(format("panel.notYet")).length).toBe(2);
+    expect(screen.getAllByText(format("panel.notYet")).length).toBe(1);
     expect(fake.sent).toHaveLength(0);
   });
 

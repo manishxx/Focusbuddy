@@ -17,14 +17,37 @@ export const ALARM_NAMES: readonly AlarmName[] = [
   "fb.stalePause",
 ];
 
+/**
+ * UX_GUIDELINES §2.1: the badge reads `?` for "ACTIVE · drifted (alert delivered)".
+ * "Delivered" is read off the episode's own repeat count, which §4.3 moves only when a
+ * check-in was actually shown — so a check-in held back by a cap, a cooldown or a mute
+ * leaves the badge alone, and U2's "don't interrupt when unsure" is not quietly widened
+ * into "change the badge whenever the accumulator crosses". The panel's status row says
+ * "Check-in waiting" in either case, so a suppressed check-in is still visible somewhere
+ * (ALERT_SPEC §0's honesty rule).
+ */
+function checkInDelivered(state: ActiveState): boolean {
+  const episodeId = state.drift.episodeId;
+  if (state.drift.phase !== "DRIFTED" || episodeId === undefined) return false;
+  return (state.policy.repeatsByEpisode[episodeId] ?? 0) > 0;
+}
+
 export const notificationIds = (
   sessionId: string,
-): { start: string; continue: string; break: string; recovery: string } => ({
+): { start: string; continue: string; break: string; recovery: string; alert: string } => ({
   start: `fb.start.${sessionId}`,
   continue: `fb.continue.${sessionId}`,
   break: `fb.break.${sessionId}`,
   /** DRIFT_SPEC §4: one id per session, so a second recovery replaces the first. */
   recovery: `fb.recovery.${sessionId}`,
+  /**
+   * One check-in notification per session (ALERT_SPEC §3): a repeat replaces the one
+   * before it rather than stacking, and ENDING has a single id to clear. The
+   * intervention a click belongs to is **not** in the id — the shell reads it from the
+   * check-in it last delivered — so the id stays inside DATA_MODEL §8.1's id shape
+   * whatever the intervention is called.
+   */
+  alert: `fb.alert.${sessionId}`,
 });
 
 /** Badge + tooltip for `state` at `now` (null = no session). */
@@ -39,6 +62,12 @@ export function presentation(state: ActiveState | null, now: number, generic: bo
   const task = s.taskLabel;
   switch (s.state) {
     case "ACTIVE":
+      if (checkInDelivered(state)) {
+        return [
+          { type: "SetBadge", text: "?", color: BADGE_COLORS.checkin },
+          { type: "SetActionTitle", key: "tooltip.checkin", vars: {} },
+        ];
+      }
       return [
         { type: "SetBadge", text: "ON", color: BADGE_COLORS.on },
         generic

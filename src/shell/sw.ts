@@ -9,18 +9,22 @@
  * storage_error and the next input retries initialisation.
  */
 import { systemClock } from "../core/clock";
+import { decideAlert } from "../core/policy";
 import { defaultPreferences } from "../core/storage/defaults";
 import type { SessionInput } from "../core/session";
 import { chromeEffectPorts, chromeSignals, setDetectionInterval } from "./adapters/chrome";
 import { supportsPersistAcrossSessions } from "./adapters/chromeVersion";
-import { chromeTabs, chromeWindowsPort } from "./adapters/tabs";
+import { chromeTabFocus, chromeTabs, chromeWindowsPort } from "./adapters/tabs";
 import { createBoot, writeBootMarker } from "./boot";
 import { runDeleteAll } from "./engine/deleteAllFlow";
 import { createEngine, type EngineReply } from "./engine/engine";
 import type { DeletePorts } from "./engine/ports";
 import { kvSnapshotPort } from "./engine/snapshotPort";
 import { harden, isHardened, type HardeningApi } from "./hardening";
+import { responseForButton } from "./engine/alerts";
+import { createResponder } from "./messaging/respond";
 import { createRouter, type Reply } from "./messaging/router";
+import { MUTE_AND_PAUSE, runMuteAndPause } from "./messaging/shortcut";
 import { createAttention } from "./observation/attention";
 import { createContextCache, withPrefsInvalidation } from "./observation/context";
 import { createGate } from "./observation/gate";
@@ -122,6 +126,10 @@ const boot = createBoot({
       observeContext: () => observeCache.get(),
       clock: systemClock,
       newId: () => crypto.randomUUID(),
+      // ALERT_SPEC §2. The ceiling is left at the default, `DELIVERABLE_LEVEL_TODAY`:
+      // this build has no sound (Day 17) and no overlay (Day 16), so level 1 is the
+      // most it can perform, and `maxAlertLevel` here is the one line those days change.
+      decideAlert,
       notices: result.notices,
       safeMode: result.mode === "safe",
       onState: (state) => {
@@ -233,11 +241,23 @@ const deletePorts: DeletePorts = {
   },
 };
 
+/**
+ * `intervention.respond` for the notification's own buttons. They do not go through the
+ * message router — a Chrome listener has no envelope and no sender — so they share the
+ * responder instead, which is where the contract actually lives.
+ */
+const responder = createResponder({
+  engine: () => boot.engine().catch(() => null),
+  focusTab: (tabId) => chromeTabFocus.focus(tabId),
+  now: () => systemClock.now(),
+});
+
 const router = createRouter({
   runtimeId: chrome.runtime.id,
   getURL: (path) => chrome.runtime.getURL(path),
   engine: () => boot.engine(),
   now: () => systemClock.now(),
+  focusTab: (tabId) => chromeTabFocus.focus(tabId),
   // Local time for "until 5pm": read here, never in the pure core (PARSER_SPEC §2).
   tzOffsetMin: () => -new Date().getTimezoneOffset(),
   deleteAll: async (options) => {
@@ -285,6 +305,54 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.idle.onStateChanged.addListener((state) => {
   void submit({ kind: "idle", state, at: systemClock.now() });
+});
+
+/**
+ * `Alt+Shift+M` (FR-I11). Registered at the top level like every other listener, so
+ * Chrome can wake the worker for it. It must not throw with no session: `runMuteAndPause`
+ * resolves with the reducer's refusal and shows nothing.
+ */
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== MUTE_AND_PAUSE) return;
+  void runMuteAndPause({
+    readMuteMinutes: async () => {
+      const engine = await boot.engine();
+      return (await engine.run((repos) => repos.prefs.get())).prefs.shortcutMuteMin;
+    },
+    send: (payload) => submit({ kind: "command", command: { type: "mute.set", payload } }),
+    notifications: effectPorts.notifications,
+  });
+});
+
+/**
+ * The check-in's button (FR-I5, D-078). The notification id is per session, so which
+ * intervention a click belongs to is resolved by the engine — from **storage**, not from
+ * memory (D-079). A check-in still on screen after the worker that created it has died
+ * used to return early here and do nothing at all: the user answered and was ignored.
+ *
+ * `null` means this notification cannot be answered — no readable session, a leftover
+ * from a previous session, or no check-in on record — and the notification is cleared,
+ * so a button that can no longer do anything stops being a button. That is the feedback
+ * half of the defect, and it is deliberately **not** a fallback to
+ * `recovery.focusLastTab`: D-074 lets the *panel* navigate without an id because the
+ * panel is showing a live drifted status for the session in front of the user, so only
+ * the id is missing. Here, `null` means the context itself is gone or belongs to another
+ * session — the last relevant tab, if any, is a different task's — and sending someone
+ * to an unrelated tab because they pressed a dead button is a surprise, not a service.
+ */
+chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) => {
+  void (async () => {
+    if (!notificationId.startsWith("fb.alert.")) return;
+    const response = responseForButton(buttonIndex);
+    if (response === null) return;
+    const engine = await boot.engine().catch(() => null);
+    const checkIn = engine === null ? null : await engine.checkInForNotification(notificationId).catch(() => null);
+    if (checkIn === null) {
+      await effectPorts.notifications.clear(notificationId).catch(() => undefined);
+      return;
+    }
+    await responder.respond({ interventionId: checkIn.interventionId, response });
+  })();
 });
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse: (reply: Reply) => void) => {

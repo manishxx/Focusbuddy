@@ -272,6 +272,43 @@ describe("ENDING", () => {
     expect(ports.snapshot.published.at(-1)?.lastSummaryId).toBeUndefined();
   });
 
+  it("a failed intervention read is reported to the user, and the summary still goes out", async () => {
+    const h = await harness();
+    h.repos.interventions!.listForSession = () => Promise.reject(new Error("idb"));
+    const ports = fakePorts();
+    const engine = engineFor(h, ports);
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(10 * MIN);
+    await engine.enqueue(command("session.stop"));
+    // Day 15: the rest of the summary is still true, so it is written; what is **not**
+    // acceptable is passing the read off as "no check-ins" with nobody any the wiser.
+    expect(await diagCodes(h)).toContain("E_SUMMARY_INTERVENTIONS");
+    const record = await h.repos.sessions?.get("sess1");
+    expect(record?.endReason).toBe("user_stop");
+    expect(await h.repos.active.get()).toEqual({ none: true });
+    // D-082c: this test used to stop at `interventions === 0` and call that the expected
+    // result, which pinned the untruth the comment above it forbids — a diag code is read
+    // by whoever reads the diag, and nobody else. The count is still 0, because the
+    // check-ins genuinely cannot be read and there is nothing honest to put in their
+    // place; what has to be true as well is that the gap reaches a **user** surface. It
+    // does, in the same pass: `endingEffects` publishes the snapshot after the summary.
+    expect(record?.summary.interventions).toBe(0);
+    expect(ports.snapshot.published.at(-1)?.notices.map((n) => n.code)).toContain("storage_error");
+  });
+
+  it("a summary whose interventions read succeeds raises no notice", async () => {
+    // The control for the line above: the notice belongs to the failure, not to every
+    // session that ends with no check-ins in it.
+    const h = await harness();
+    const ports = fakePorts();
+    const engine = engineFor(h, ports);
+    await engine.enqueue(command("session.start", startDraft));
+    h.clock.advance(10 * MIN);
+    await engine.enqueue(command("session.stop"));
+    expect(await diagCodes(h)).not.toContain("E_SUMMARY_INTERVENTIONS");
+    expect(ports.snapshot.published.at(-1)?.notices.map((n) => n.code)).not.toContain("storage_error");
+  });
+
   it("a SessionRecord the validator refuses is reported, and the session still closes", async () => {
     const h = await harness();
     h.repos.sessions!.put = () => Promise.resolve({ ok: false, errors: ["x"] });

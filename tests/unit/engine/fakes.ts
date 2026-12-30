@@ -1,9 +1,10 @@
 // In-memory effect ports and a storage harness for the engine tests.
 import { createFakeClock, type FakeClock } from "../../../src/core/clock";
+import { decideAlert } from "../../../src/core/policy";
 import type { UiSnapshot } from "../../../src/core/session/snapshot";
 import type { SessionInput } from "../../../src/core/session/types";
 import { createEngine, type EngineOptions, type EngineReply, type EngineRepos } from "../../../src/shell/engine/engine";
-import type { AlarmSpec, EffectPorts } from "../../../src/shell/engine/ports";
+import type { AlarmSpec, EffectPorts, NotificationContent } from "../../../src/shell/engine/ports";
 import { memoryKv, type MemoryKv } from "../../../src/shell/storage/memoryKv";
 import { openStorage, type OpenStorageResult } from "../../../src/shell/storage/openStorage";
 import { freshFactory, keyRange } from "../storage/fixtures";
@@ -15,7 +16,7 @@ export type FakePorts = EffectPorts & {
   log: string[];
   alarms: EffectPorts["alarms"] & { live: Map<string, AlarmSpec> };
   notifications: EffectPorts["notifications"] & {
-    live: Map<string, { title: string; message: string }>;
+    live: Map<string, NotificationContent>;
     created: string[];
   };
   action: EffectPorts["action"] & { badge: string; color: string | null; title: string };
@@ -115,9 +116,16 @@ export async function harness(
   };
 }
 
+/**
+ * The real policy, as the service worker wires it (ALERT_SPEC §2). Tests that want a
+ * particular decision pass their own `decideAlert`; the rest get the product's.
+ */
+export const realPolicy: EngineOptions["decideAlert"] = (state, prefs, now, ctx) => decideAlert(state, prefs, now, ctx);
+
 export function engineFor(h: Harness, ports: FakePorts, over: Partial<EngineOptions> = {}) {
   let n = 0;
   return createEngine({
+    decideAlert: realPolicy,
     repos: h.repos,
     ports,
     clock: h.clock,

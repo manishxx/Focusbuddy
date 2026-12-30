@@ -28,7 +28,23 @@
 - [ ] Approve downloading Chrome for Testing 120 (M22; the Day 05 check was skipped without it)
 - [ ] M20 (V7 focus), M21 (toolbar colours) and **M23 (AC-21 in a private window)** in `tests/manual/OWNER_CHECKS.md`
 
-## Next (Day 14 — integration review and the scripted study session)
+## Next (Day 16 — the Strict in-page overlay)
+- [ ] D16-A1 `docs/OVERLAY_SPEC.md`: the content-script bundle and its CSP, what the overlay may and may not read from the page (nothing), escape and countdown, the fallback when injection is refused, and the AC-04/AC-06 re-runs the new channel makes possible
+- [ ] D16-A2 **Data-model decision for B-014**: where the hourly cap and `mutedUntil` live when no session is active. This is an approval gate (AGENTS.md §5) and needs an ADR, not a patch — the user's own mute surviving a stop is the half that matters
+- [ ] D16-B1 The content script and the overlay itself, with the level-3 rung wired and the ceiling raised
+- [ ] D16-B2 B-014, to the Day 16 ADR; and the pause half of the mute bug (a pause moves the session's end, so a mute pinned before it loses its tail)
+- [ ] D16-C1 Independent review; AC-05/AC-24; **AC-10 for the content-script context, which F-024 has never been able to claim**; the deliberate removal of the dead `currentCheckIn()` machinery (D-083)
+
+## Done (Day 15 — gentle alerts)
+- [x] D15-A1 `docs/ALERT_SPEC.md` **v1.2**: the policy's shape, the named silence reasons and their fixed order, the ladder, the fatigue limits, the persist-before-deliver protocol, and what the day cannot prove (D-067..D-071). Amended twice by the people implementing it — v1.1 for D-072/D-073, v1.2 for D-078/D-080/D-082d and two statements of my own that were not true of the code
+- [x] D15-B1 `src/core/policy/` — `decideAlert` and its unit tests: every silence reason, the check order, the cooldown floors, the 6/hour ceiling, quiet-hours downgrade. The implementer refused two rules in the spec and was right both times (D-072, D-073)
+- [x] D15-B2 The reducer and shell wiring: `pending` written before delivery, the `confirm` input, the notification effect, the clamp notice, `intervention.respond` and `mute.set`, and the `mute-and-pause` command
+- [x] D15-B3 `tests/e2e/alerts.mjs` — three real sessions in one Chrome: the persist-to-confirm window widened and the worker really killed, AC-04, AC-06 by a real sequence, the mute control, and both notification buttons clicked through the real listener for the first time (76/76, twice). Scoped in after the fact: I left `tests/e2e/**` out of B2's brief, which is why §7.5 had no owner
+- [x] D15-C1 Independent review by an agent that implemented none of it — **one blocker** (D-080) and five defects, every one verified by me against the code before being accepted
+- [x] D15-C2 The blocker and four honesty defects fixed: the uncounted survivor resetting every limit (D-080), the badge channel claimed on a refused notification, the mute shortened by an extension, the summary's silent "0 check-ins", and the denied-permission case the spec claimed to check and did not (D-082)
+- [x] D15-C3 Two notification faults found by clicking the buttons in a browser: the inert second button removed (D-078), and a check-in that stopped being answerable after a worker restart (D-079)
+
+## Done (Day 14 — integration review and the scripted study session)
 - [x] D14-A1 `docs/INTEGRATION_SPEC.md`: the seven integration seams no test crosses, the step-by-step study-session script, the AC-10 observation method, and the D-055 fix this day must land first
 - [x] D14-B1 The D-055 fix in the builder: `endsAt()` freezes on the open pause whatever the state, and `buildSnapshot` emits `pausedAt` for `ON_BREAK` too — verified by the architect's own probe through the real reducer, plus a negative control (D-060)
 - [x] D14-B2 `tests/e2e/study.mjs` — one Chrome, one session, the real clock: panel → router → engine → snapshot → panel, a real drift episode and recovery, pause, break, extend, stop, the summary, a privacy scan, and zero network requests throughout

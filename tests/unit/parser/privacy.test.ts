@@ -15,6 +15,7 @@ import type { KvArea } from "../../../src/shell/storage/kv";
 import { createEngine, type Engine } from "../../../src/shell/engine/engine";
 import { DEFAULT_PREFERENCES } from "../../../src/core/storage/defaults";
 import { createFakeClock } from "../../../src/core/clock";
+import { decideAlert } from "../../../src/core/policy";
 import { keyRange } from "../storage/fixtures";
 import { fakePorts, T0 } from "../engine/fakes";
 import { ctx } from "./helpers";
@@ -82,6 +83,7 @@ async function routerHarness() {
     ports: fakePorts(),
     clock,
     newId: () => "sess1",
+    decideAlert,
   });
   const id = "p".repeat(32);
   const router = createRouter({
