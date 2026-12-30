@@ -115,7 +115,8 @@ type UiSnapshot = {
     taskLabel: string; objective: string; nextStep?: string;
     plannedMin: number;
     endsAt: number;                        // an absolute instant, meaningful only at `at` (see below)
-    pausedAt?: number; breakEndsAt?: number;
+    pausedAt?: number;                     // the moment the session clock stopped — a pause or a break (v1.x: ON_BREAK too, D-055)
+    breakEndsAt?: number;                  // when the break itself is over (ON_BREAK only); a different fact from pausedAt
     mode: "gentle" | "adaptive" | "strict";
     attention: "ACTIVE_INPUT" | "IDLE" | "LOCKED" | "BROWSER_UNFOCUSED";
     status: "on_task" | "unsure" | "drift_pending" | "drifted" | "recovering" | "excluded";
@@ -129,18 +130,29 @@ type UiSnapshot = {
 };
 ```
 
-**`endsAt` while the session clock is stopped (corrected Day 13, D-055).** This field said "frozen
-while PAUSED". It is not frozen: it is an absolute instant computed at publish time, and a pause
-republishes nothing, because the snapshot goes out only when its content changes. So `endsAt - now`
-keeps shrinking while the session is frozen — a page left open across a ten-minute pause rendered
-"15 min left" for a session stopped at 25.
+**`endsAt` while the session clock is stopped (fault found Day 13, fixed Day 14, D-055).**
 
-A page that needs remaining time must therefore use, for `PAUSED`, `endsAt - pausedAt`, which are two
-fields of the same snapshot and need no clock. **`ON_BREAK` has the same defect and no equivalent
-pair**: `endsAt()` returns `now + remaining` for every state but `PAUSED`, so a break's `endsAt`
-decays between publishes and cannot be repaired from the snapshot alone. No surface shows remaining
-time during a break today (the break view shows the break's end time), and the first one that needs to
-must fix this in the builder rather than in a view.
+*The fault, kept here because it is the reason the rule below exists.* This field once said "frozen
+while PAUSED". It was not frozen: it is an absolute instant computed at publish time, and a pause
+republishes nothing, because the snapshot goes out only when its content changes. So `endsAt - now`
+kept shrinking while the session was frozen — a page left open across a ten-minute pause rendered
+"15 min left" for a session stopped at 25. Day 13 repaired the `PAUSED` half inside the panel, with
+`endsAt - pausedAt`. The `ON_BREAK` half could not be repaired there at all: `endsAt()` froze only on
+`state === "PAUSED"`, while `ON_BREAK` carries an open pause of kind `break` and so has a frozen
+remainder too, and the snapshot emitted no `pausedAt` for it — so a break's `endsAt` decayed between
+publishes and no reader could tell.
+
+*The rule, as of Day 14.* The fix is in the builder and in `endsAt()`, not in any view:
+
+* `endsAt()` freezes on **the open pause, whatever the state** — `open.from + remaining`. A session
+  cannot be ACTIVE with an open pause (reducer invariant), so ACTIVE still gets `now + remaining`.
+* `buildSnapshot` emits `pausedAt: open.from` for **both** frozen states, `PAUSED` and `ON_BREAK`.
+
+**So `endsAt - pausedAt` is the one rule for the frozen remainder, in both states**, from two fields
+of the same snapshot and with no clock in it. A page needing remaining time uses that pair whenever
+`pausedAt` is present and `endsAt - now` otherwise; it tests for the field, not for the state. No
+surface shows remaining time during a break today (the break view shows the break's end time), but
+the first one that does will now get the right number without a repair of its own.
 
 ## 7. Versioning
 

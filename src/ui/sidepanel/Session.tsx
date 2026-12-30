@@ -30,17 +30,21 @@ import {
 /**
  * The remaining time to show, in milliseconds, from the snapshot alone.
  *
- * While PAUSED the engine freezes `endsAt` at `pausedAt + remaining`, so the frozen
- * remainder is `endsAt − pausedAt` — two fields of the same snapshot, with no clock in it.
- * Reading it as `endsAt − now` instead makes the number fall by a minute every minute of a
- * pause, because the snapshot is only republished when its content changes and a pause
- * changes nothing. That is the engine bug PANEL_SPEC §2.3 predicted would show up here; see
- * the Day 13 report. Using the pair is not a second freeze and derives no new fact.
+ * Whenever the session clock is stopped the engine publishes `pausedAt` — the moment it
+ * stopped — and freezes `endsAt` at `pausedAt + remaining`, so the frozen remainder is
+ * `endsAt − pausedAt`: two fields of the same snapshot, with no clock in it. The presence of
+ * `pausedAt` is the whole test; there is no state to check, because PAUSED and ON_BREAK are
+ * the same fact here (D-055, API_CONTRACTS §6). Day 13 could only do this for PAUSED, since
+ * a break's snapshot carried no `pausedAt`; Day 14 fixed that in the builder.
+ *
+ * Reading it as `endsAt − now` instead makes the number fall by a minute every minute the
+ * clock is stopped, because the snapshot is only republished when its content changes and
+ * sitting in a pause or a break changes nothing. That is the engine bug PANEL_SPEC §2.3
+ * predicted would show up here; see the Day 13 report. Using the pair is not a second freeze
+ * and derives no new fact.
  */
-function remainingMsOf(session: SnapshotSession, now: number): number {
-  if (session.state === "PAUSED" && session.pausedAt !== undefined) {
-    return Math.max(0, session.endsAt - session.pausedAt);
-  }
+export function remainingMsOf(session: SnapshotSession, now: number): number {
+  if (session.pausedAt !== undefined) return Math.max(0, session.endsAt - session.pausedAt);
   return msLeft(session.endsAt, now);
 }
 

@@ -179,7 +179,9 @@ stateDiagram-v2
 - `elapsedMs = now − startedAt − Σ closed pauses − (open pause ? now − open.from : 0)`.
 - `totalMs = (plannedMin + extensionsMin) × 60 000`.
 - `remainingMs = max(0, totalMs − elapsedMs)`.
-- `endsAt = now + remainingMs` while ACTIVE / ON_BREAK; for PAUSED it's the frozen value `pausedAt + remaining at pause`.
+- `endsAt = now + remainingMs` while the session's clock is running; while it is stopped — an
+  **open pause**, so PAUSED *and* ON_BREAK — it is the frozen `pausedAt + remaining at pause`.
+  (Until Day 14 this read "for PAUSED", and ON_BREAK decayed between publishes: D-055.)
 
 | From | Input | Guard | To | Effects / notes |
 |---|---|---|---|---|

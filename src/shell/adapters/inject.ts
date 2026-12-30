@@ -11,7 +11,7 @@
  *  3. `chrome.permissions.contains` for the tab's origin: a missing optional host
  *     permission returns `permission_missing` instead of throwing.
  *
- * Day 09 ships the adapter and its guard tests. The overlay content itself is Day 14;
+ * Day 09 ships the adapter and its guard tests. The overlay content itself is Day 16 (D-058);
  * the AC-10 network test injects the real overlay bundle there.
  *
  * Nothing here records anything: no title, no URL, no origin reaches a diag code.

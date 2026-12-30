@@ -39,11 +39,22 @@ export function createContextCache(deps: ContextDeps): ContextCache {
   const ttl = deps.ttlMs ?? CONTEXT_TTL_MS;
   let cached: { at: number; value: ObserveContext } | null = null;
   let reads = 0;
+  // D-064: the generation this cache is on. `invalidate()` bumps it, and a read that
+  // started on an older generation is used but NOT stored. Without this, a read in
+  // flight across a preferences write lands *after* the invalidation and caches the
+  // pre-write value for a further TTL — which is exactly what m7 exists to prevent
+  // ("the user turned monitoring off" must not keep recording for half a minute).
+  // While the prefs read went through the engine's queue that race could not happen;
+  // D-062 took it off the queue to break a deadlock, so the ordering is re-established
+  // here, where it belongs, rather than by serialising every observation behind the
+  // reducer again.
+  let generation = 0;
   return {
     async get() {
       const now = deps.now();
       const hit = cached;
       if (hit !== null && now - hit.at < ttl) return hit.value;
+      const startedOn = generation;
       reads += 1;
       let incognitoMonitoring = false;
       let userExclusions: readonly string[] = [];
@@ -59,11 +70,15 @@ export function createContextCache(deps: ContextDeps): ContextCache {
         userExclusions,
         ownExtensionOrigin: deps.ownExtensionOrigin(),
       };
-      cached = { at: now, value };
+      // Stale generation: a write invalidated the cache while this read was in flight,
+      // so `value` may predate it. The caller gets it (it is the best that was readable
+      // when it asked) and the next `get()` reads again.
+      if (startedOn === generation) cached = { at: now, value };
       return value;
     },
     invalidate() {
       cached = null;
+      generation += 1;
     },
     reads: () => reads,
   };

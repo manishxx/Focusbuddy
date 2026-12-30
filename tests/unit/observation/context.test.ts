@@ -91,3 +91,64 @@ describe("the observe context cache", () => {
     expect(writes).toEqual(["update:patch", "put:object", "reset"]);
   });
 });
+
+/**
+ * D-064, found by the Day 14 independent review. D-062 took the prefs read off the
+ * engine's serial queue to break a deadlock; the queue had been ordering that read
+ * against every engine-routed preferences write, so without it a read in flight across
+ * a write lands after the invalidation and caches the pre-write value for a further
+ * TTL. m7's whole point is that it must not: "the user turned monitoring off" cannot
+ * keep recording for half a minute.
+ */
+describe("a read in flight across a preferences write (D-064)", () => {
+  it("does not cache a value the write has already superseded", async () => {
+    // The clock does not move in this test: the race is about ordering, not the TTL.
+    const now = 1_000;
+    let prefs = { incognitoMonitoring: true, userExclusions: ["old.example"] };
+    let release: (() => void) | undefined;
+    let inFlight = 0;
+    const cache = createContextCache({
+      now: () => now,
+      ownExtensionOrigin: () => OWN_ORIGIN,
+      readPrefs: async () => {
+        inFlight += 1;
+        // What storage would have answered at the moment the read began — the whole
+        // point of the race is that it is handed back after the write has landed.
+        const answer = prefs;
+        // The first read is held open; later ones answer at once.
+        if (inFlight === 1) await new Promise<void>((r) => (release = r));
+        return answer;
+      },
+    });
+
+    // The user is on a page; an observation starts reading the context.
+    const reading = cache.get();
+    // The user turns incognito monitoring off. The write lands, and invalidates.
+    prefs = { incognitoMonitoring: false, userExclusions: [] };
+    cache.invalidate();
+    // Only now does the storage read the observation started come back, with the old value.
+    release?.();
+    expect((await reading).incognitoMonitoring).toBe(true);
+
+    // The next observation must see the user's choice, not the superseded read.
+    const after = await cache.get();
+    expect(after.incognitoMonitoring).toBe(false);
+    expect(after.userExclusions).toEqual([]);
+    expect(cache.reads()).toBe(2);
+  });
+
+  it("still caches normally when no write intervened", async () => {
+    let now = 1_000;
+    const prefs = { incognitoMonitoring: false, userExclusions: ["a.example"] };
+    const cache = createContextCache({
+      now: () => now,
+      ownExtensionOrigin: () => OWN_ORIGIN,
+      readPrefs: () => Promise.resolve(prefs),
+    });
+    await cache.get();
+    await cache.get();
+    now += CONTEXT_TTL_MS - 1;
+    await cache.get();
+    expect(cache.reads()).toBe(1);
+  });
+});

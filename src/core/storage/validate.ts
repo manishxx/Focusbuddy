@@ -550,20 +550,34 @@ function readActiveSession(c: Checker, v: unknown, p: string): ActiveSession {
   const plannedMin = c.int(o.plannedMin, `${p}.plannedMin`, LIMITS.plannedMinMin, LIMITS.plannedMinMax);
   const extensionsMin = c.int(o.extensionsMin, `${p}.extensionsMin`, 0);
   if (plannedMin + extensionsMin > LIMITS.plannedMinMax) c.fail(`${p}.extensionsMin`, "total_above_max");
+  const state = c.oneOf(o.state, `${p}.state`, SESSION_STATES);
+  const pauses = c.arr(o.pauses, `${p}.pauses`, LIMITS.pauses, (x, ip) => {
+    const q = c.obj(x, ip, ["from", "kind"], ["to"]);
+    const from = c.time(q.from, `${ip}.from`);
+    const to = opt(q, "to", (y) => c.time(y, `${ip}.to`));
+    if (to !== undefined && to < from) c.fail(`${ip}.to`, "before_from");
+    return { from, kind: c.oneOf(q.kind, `${ip}.kind`, PAUSE_KINDS), ...(to !== undefined && { to }) };
+  });
+  // D-059. Two pause invariants the reducer has always held and the validator never
+  // checked. They matter because `endsAt()` freezes on the open pause (D-055): an ACTIVE
+  // record carrying one computes an end instant in the PAST, and `fb.sessionEnd`'s re-arm
+  // (reducer.ts, the fb.sessionEnd case) would then schedule that past instant again on
+  // every firing — a past-dated alarm fires at once, so the worker would wake in a loop.
+  // The reducer cannot produce such a record (asserted over a randomized walk in
+  // tests/unit/session/property.test.ts), but a bad migration or a hand-edited profile
+  // can, and a stored-data validator exists for exactly the records code did not write.
+  // Failing here ends the session as corrupt, which is the established handling (D-028).
+  const open = pauses.filter((x) => x.to === undefined);
+  if (open.length > 1) c.fail(`${p}.pauses`, "multiple_open");
+  if (open.length > 0 && state === "ACTIVE") c.fail(`${p}.pauses`, "open_while_active");
   return {
     ...readSessionConfig(c, o, p),
     id: c.id(o.id, `${p}.id`),
-    state: c.oneOf(o.state, `${p}.state`, SESSION_STATES),
+    state,
     startedAt: c.time(o.startedAt, `${p}.startedAt`),
     plannedMin,
     extensionsMin,
-    pauses: c.arr(o.pauses, `${p}.pauses`, LIMITS.pauses, (x, ip) => {
-      const q = c.obj(x, ip, ["from", "kind"], ["to"]);
-      const from = c.time(q.from, `${ip}.from`);
-      const to = opt(q, "to", (y) => c.time(y, `${ip}.to`));
-      if (to !== undefined && to < from) c.fail(`${ip}.to`, "before_from");
-      return { from, kind: c.oneOf(q.kind, `${ip}.kind`, PAUSE_KINDS), ...(to !== undefined && { to }) };
-    }),
+    pauses,
     ...(breakEndsAt !== undefined && { breakEndsAt }),
     ...(ending !== undefined && { ending }),
     ...(awaitingContinue !== undefined && { awaitingContinue }),

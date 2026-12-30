@@ -5,7 +5,9 @@
  *   elapsedMs   = now − startedAt − Σ closed pauses − (open pause ? now − open.from : 0)
  *   totalMs     = (plannedMin + extensionsMin) × 60 000
  *   remainingMs = max(0, totalMs − elapsedMs)
- *   endsAt      = now + remainingMs while ACTIVE / ON_BREAK; PAUSED: open.from + remaining (frozen)
+ *   endsAt      = now + remainingMs with no open pause; with one (PAUSED or ON_BREAK):
+ *                 open.from + remainingMs (frozen, D-055 — the clock is stopped, so the
+ *                 instant it ends must stop with it)
  */
 import type { ActiveSession, PauseKind } from "../types";
 
@@ -78,9 +80,22 @@ export function remainingMs(s: ActiveSession, now: number): number {
   return Math.max(0, totalMs(s) - elapsedMs(s, now));
 }
 
+/**
+ * The instant the session's own clock runs out.
+ *
+ * D-055: the freeze is conditioned on **the open pause, not on the state**. `remainingMs`
+ * is already frozen whenever a pause is open — `pausedMs` counts that pause up to `now`,
+ * so the two `now` terms cancel — and `ON_BREAK` carries an open pause of kind `break`
+ * exactly as `PAUSED` carries one of kind `pause`. Returning `now + remaining` for a break
+ * published a moving instant for a frozen remainder, so a reader computing `endsAt − now`
+ * watched a break spend time the session was not spending (API_CONTRACTS §6).
+ *
+ * A session cannot be ACTIVE with an open pause (reducer invariant, asserted in
+ * tests/unit/session/property.test.ts), so this does not change the ACTIVE answer.
+ */
 export function endsAt(s: ActiveSession, now: number): number {
   const open = openPause(s);
-  if (s.state === "PAUSED" && open !== undefined) return open.from + remainingMs(s, open.from);
+  if (open !== undefined) return open.from + remainingMs(s, open.from);
   return now + remainingMs(s, now);
 }
 

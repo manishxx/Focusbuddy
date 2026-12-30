@@ -544,6 +544,27 @@ describe("DATA_MODEL §8.1 bounds: accept at the limit, reject at limit + 1", ()
     expect(errorsOf(withSession({ pauses: pauses(201) }))).toEqual(["active.session.pauses:too_many"]);
   });
 
+  // D-059: the two pause invariants the reducer holds and this validator did not check.
+  // They are not cosmetic: `endsAt()` freezes on the open pause (D-055), so an ACTIVE
+  // record carrying one yields an end instant in the past and `fb.sessionEnd` re-arms on
+  // it forever. The reducer cannot build such a record; a bad migration can.
+  it("rejects an open pause while ACTIVE, and more than one open pause (D-059)", () => {
+    const openPause = { from: 2_000, kind: "pause" };
+    const closed = { from: 2_000, to: 3_000, kind: "pause" };
+    // A stopped state may hold exactly one open pause: that is the normal case.
+    expect(errorsOf(withSession({ state: "PAUSED", pauses: [openPause] }))).toEqual([]);
+    expect(errorsOf(withSession({ state: "ON_BREAK", pauses: [closed, openPause] }))).toEqual([]);
+    // ACTIVE may hold only closed ones.
+    expect(errorsOf(withSession({ state: "ACTIVE", pauses: [closed] }))).toEqual([]);
+    expect(errorsOf(withSession({ state: "ACTIVE", pauses: [openPause] }))).toEqual([
+      "active.session.pauses:open_while_active",
+    ]);
+    // Two open pauses are impossible in any state: `openPause()` would silently pick one.
+    expect(errorsOf(withSession({ state: "PAUSED", pauses: [openPause, { from: 2_500, kind: "break" }] }))).toEqual([
+      "active.session.pauses:multiple_open",
+    ]);
+  });
+
   const withPolicy = (over: Record<string, unknown>) => {
     const s = activeState();
     return validateActiveState({ ...s, policy: { ...s.policy, ...over } });

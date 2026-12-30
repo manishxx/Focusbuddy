@@ -102,7 +102,9 @@ describe("a new context closes the open segment and opens the next", () => {
     const st = valid(run(st0, input(), T0 + MIN));
     const r = run(st, input({ tabId: 9, host: "other.example", at: T0 + 3 * MIN }), T0 + 3 * MIN);
     const next = valid(r);
-    expect(r.effects.map((e) => e.type)).toEqual(["CloseSegment", "AppendSegment"]);
+    // D-061: the context changed, so the panel is told as well. The two storage effects
+    // keep their order — close before append — and the publish comes after both.
+    expect(r.effects.map((e) => e.type)).toEqual(["CloseSegment", "AppendSegment", "PublishSnapshot"]);
     expect(closes(r.effects)).toEqual([{ type: "CloseSegment", sessionId: st0.session.id, seq: 0, end: T0 + 3 * MIN }]);
     const list = validSegments(r.effects);
     expect(list).toHaveLength(1);

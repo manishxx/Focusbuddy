@@ -98,7 +98,12 @@ export function buildSnapshot(
     status: statusOf(state),
     ...(s.awaySince !== undefined && { awaySince: s.awaySince }),
     ...(s.nextStep !== undefined && { nextStep: s.nextStep }),
-    ...(s.state === "PAUSED" && open !== undefined && { pausedAt: open.from }),
+    // D-055: `pausedAt` marks the moment the session clock stopped, and a break stops it
+    // exactly as a pause does, so it is emitted for ON_BREAK too. With `endsAt` frozen on
+    // the same open pause, `endsAt − pausedAt` is the frozen remainder in both states, by
+    // one rule, from two fields of one snapshot and no clock. `breakEndsAt` below is a
+    // different fact — when the *break* is over — and is left exactly as it was.
+    ...(open !== undefined && (s.state === "PAUSED" || s.state === "ON_BREAK") && { pausedAt: open.from }),
     ...(s.state === "ON_BREAK" && s.breakEndsAt !== undefined && { breakEndsAt: s.breakEndsAt }),
     ...(state.policy.mutedUntil !== undefined && { mutedUntil: state.policy.mutedUntil }),
   };

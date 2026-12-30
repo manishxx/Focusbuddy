@@ -11,13 +11,14 @@
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { format } from "../../../src/core/messages";
-import { formatDuration } from "../../../src/core/session";
+import { formatDuration, type SnapshotSession } from "../../../src/core/session";
 import {
   formatClock as shellFormatClock,
   formatDuration as shellFormatDuration,
 } from "../../../src/shell/engine/format";
 import { formatClock, minutesLeft, msLeft, nextTickDelay } from "../../../src/ui/shared/minutes";
-import { installChrome, MIN, NOW, renderPanel, snapshot, uninstallChrome } from "./helpers";
+import { remainingMsOf } from "../../../src/ui/sidepanel/Session";
+import { installChrome, MIN, NOW, renderPanel, SESSION, snapshot, uninstallChrome } from "./helpers";
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -31,6 +32,17 @@ afterEach(() => {
 });
 
 /** Boundaries the two surfaces used to disagree about, plus an hour and over. */
+/**
+ * D-066: lets React's effects run and the next minute timer be re-armed, without moving
+ * the fake clock. `waitFor` schedules timers of its own, so the count can only be read
+ * once it has returned, and only after the re-arm has had a turn.
+ */
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
 const BOUNDARY_MS = [
   0, 1, 999, 1_000, 59_999, 60_000, 60_001, 90_000, 119_999, 120_000, 3_540_000, 3_599_999, 3_600_000, 3_600_001,
   3_660_000, 7_380_000, 28_800_000,
@@ -229,12 +241,19 @@ describe("the panel's time left", () => {
     await waitFor(() => {
       expect(shown()).toBe(format("label.timeLeft", { timeLeft: "2 min" }));
     });
+    // D-066: settle before counting. `waitFor` drives the fake clock itself, so the poll
+    // that sees the new text can land in the instant between the minute timer firing and
+    // the effect re-arming the next one, where the count is 0 — seen once in five full
+    // suites and never in five isolated runs. The count cannot be asserted *inside* the
+    // `waitFor` either: `waitFor`'s own polling timers are live there, and it reads 3.
+    await settle();
     expect(vi.getTimerCount()).toBe(1);
 
     await vi.advanceTimersByTimeAsync(MIN);
     await waitFor(() => {
       expect(shown()).toBe(format("label.timeLeft", { timeLeft: "1 min" }));
     });
+    await settle();
     expect(vi.getTimerCount()).toBe(1);
 
     // At zero there is nothing left to count: the panel waits for the engine's snapshot
@@ -247,5 +266,66 @@ describe("the panel's time left", () => {
     await vi.advanceTimersByTimeAsync(60 * MIN);
     expect(shown()).toBe(format("label.timeLeft", { timeLeft: "0 min" }));
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+/**
+ * D-055. `remainingMsOf` tests for `pausedAt`, not for a state: the engine emits it
+ * whenever the session clock is stopped, which is PAUSED *and* ON_BREAK since Day 14
+ * (API_CONTRACTS §6). No view renders a session remainder during a break today — the break
+ * view shows the break's own end time — so these pin the rule directly rather than through
+ * a render that would assert nothing.
+ */
+describe("remainingMsOf (the frozen-remainder rule)", () => {
+  const sess = (over: Partial<SnapshotSession>): SnapshotSession => ({ ...SESSION, ...over });
+
+  it("uses the pair while ON_BREAK, and the clock cannot move it", () => {
+    const onBreak = sess({
+      state: "ON_BREAK",
+      pausedAt: NOW,
+      endsAt: NOW + 25 * MIN,
+      breakEndsAt: NOW + 5 * MIN,
+    });
+    expect(remainingMsOf(onBreak, NOW)).toBe(25 * MIN);
+    expect(remainingMsOf(onBreak, NOW + 10 * MIN)).toBe(25 * MIN);
+    expect(remainingMsOf(onBreak, NOW + 60 * MIN)).toBe(25 * MIN);
+    // What reading `endsAt - now` would have said instead — the fault, in one line.
+    expect(msLeft(onBreak.endsAt, NOW + 10 * MIN)).toBe(15 * MIN);
+    // The break's own end time is never mistaken for the session's remainder.
+    expect(remainingMsOf(onBreak, NOW)).not.toBe(msLeft(onBreak.breakEndsAt ?? 0, NOW));
+  });
+
+  it("uses the pair while PAUSED, exactly as before", () => {
+    const paused = sess({ state: "PAUSED", pausedAt: NOW, endsAt: NOW + 25 * MIN });
+    expect(remainingMsOf(paused, NOW)).toBe(25 * MIN);
+    expect(remainingMsOf(paused, NOW + 10 * MIN)).toBe(25 * MIN);
+  });
+
+  it("falls back to the clock when the clock is running (no pausedAt)", () => {
+    const active = sess({ endsAt: NOW + 25 * MIN });
+    expect(active.pausedAt).toBeUndefined();
+    expect(remainingMsOf(active, NOW)).toBe(25 * MIN);
+    expect(remainingMsOf(active, NOW + 10 * MIN)).toBe(15 * MIN);
+  });
+
+  it("never goes negative, from either branch", () => {
+    expect(remainingMsOf(sess({ state: "PAUSED", pausedAt: NOW + MIN, endsAt: NOW }), NOW)).toBe(0);
+    expect(remainingMsOf(sess({ endsAt: NOW - MIN }), NOW)).toBe(0);
+  });
+
+  it("the break view shows the break's end and no session remainder (so the rule is latent here)", async () => {
+    // If a remainder is ever added to this view, the assertion below fails and whoever adds
+    // it has to say what the right number is. Today the frozen value is simply not rendered.
+    installChrome({
+      value: snapshot({ state: "ON_BREAK", pausedAt: NOW, endsAt: NOW + 25 * MIN, breakEndsAt: NOW + 5 * MIN }),
+    });
+    const view = renderPanel();
+    await waitFor(() => {
+      expect(view.container.querySelector(".fb-muted")?.textContent).toBe(
+        format("break.started", { time: formatClock(NOW + 5 * MIN) }),
+      );
+    });
+    expect(view.container.textContent).not.toContain(format("label.timeLeft", { timeLeft: "25 min" }));
+    expect(view.container.textContent).not.toContain(format("label.timeLeft", { timeLeft: "15 min" }));
   });
 });

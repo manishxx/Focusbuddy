@@ -93,9 +93,10 @@ exist, which would have sent a later day looking for it.
 
   The panel uses `endsAt - pausedAt` for PAUSED — two fields of the same snapshot, no clock, no
   derived fact, no second freeze — and passes `undefined` to `useMinuteTick`, so no timer is
-  scheduled for a value that cannot change. **ON_BREAK has the identical defect and no `pausedAt` to
-  repair it with**: `endsAt()` returns `now + remaining` for every state but PAUSED, so a break's
-  `endsAt` also decays between publishes. It does not surface today because §4.5 renders the break's
+  scheduled for a value that cannot change. **ON_BREAK had the identical defect and no `pausedAt` to
+  repair it with, and was fixed on Day 14 (D-055):** `endsAt()` now freezes on the open pause
+  whatever the state, and `pausedAt` is published for ON_BREAK too, so the panel reads the frozen
+  remainder by one rule in both states. It had not surfaced because §4.5 renders the break's
   end time and no time left. Recorded as a known defect (D-055) for whichever day first shows
   remaining time during a break; the panel cannot repair that one from the snapshot alone.
 
