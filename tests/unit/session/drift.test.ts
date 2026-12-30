@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Classification, Observation } from "../../../src/core/observation";
 import { evaluateDrift, onTaskDrift } from "../../../src/core/session/drift";
+import { buildSnapshot } from "../../../src/core/session/snapshot";
 import type { Effect, ReduceContext, SessionInput } from "../../../src/core/session/types";
 import type { ActiveState, DriftPhase, RelevanceClass } from "../../../src/core/types";
 import { cmd, MIN, run, started, T0, valid } from "./helpers";
@@ -588,5 +589,57 @@ describe("the evaluator itself (states only a stored record can hold)", () => {
     const r = evaluateDrift(rec, leaving, ctxOf("LIKELY_IRRELEVANT"), T0 + MIN, t, () => "no");
     expect(r.drift).toEqual({ phase: "DRIFTED", since: T0 + MIN, accumulatedMs: t.driftMs, episodeId: "e9" });
     expect(r.opened).toBe(0);
+  });
+});
+
+/**
+ * D-061, found by the Day 14 scripted study session: the engine's state reached DRIFTED
+ * while `ui.snapshot` still said `on_task`, so the panel — which reads nothing else —
+ * showed "On task" through the whole drift. DRIFT_SPEC §1.1 names the panel and the badge
+ * as the visible consequences of DRIFTED, and NEITHER was wired: `present.ts` badges "ON"
+ * for every ACTIVE session and has no drift branch, so a drift changed nothing the user
+ * could see in any surface (review defect 7). These tests pin the
+ * publish to the two inputs that can move a phase without a command: a tick and an
+ * observation.
+ */
+describe("a drift the user can see (D-061)", () => {
+  const publishes = (fx: readonly Effect[]) => fx.filter((e) => e.type === "PublishSnapshot").length;
+
+  it("a tick that crosses the drift floor publishes the snapshot, and it says drifted", () => {
+    const st = started();
+    const seen = valid(run(st, input("irrelevant", T0 + MIN), T0 + MIN, withClass("irrelevant")));
+    const crossing = run(seen, { kind: "tick" }, T0 + MIN + DRIFT_SEC * SEC, withClass("irrelevant"));
+    const state = valid(crossing);
+    expect(state.drift.phase).toBe("DRIFTED");
+    expect(publishes(crossing.effects)).toBeGreaterThan(0);
+    // The publish is only worth anything if what it would publish carries the phase.
+    expect(buildSnapshot(state, [], undefined, T0 + MIN + DRIFT_SEC * SEC).session?.status).toBe("drifted");
+  });
+
+  it("an observation that opens the drift publishes it, and the panel's status is drift_pending", () => {
+    const st = started();
+    const leaving = run(st, input("irrelevant", T0 + MIN), T0 + MIN, withClass("irrelevant"));
+    const state = valid(leaving);
+    expect(state.drift.phase).toBe("DRIFT_PENDING");
+    expect(publishes(leaving.effects)).toBeGreaterThan(0);
+    expect(buildSnapshot(state, [], undefined, T0 + MIN).session?.status).toBe("drift_pending");
+  });
+
+  it("the recovery back to ON_TASK is published too, not only announced", () => {
+    const { state, at } = drifted();
+    const back = run(state, input("relevant", at + SEC), at + SEC, withClass("relevant"));
+    expect(publishes(back.effects)).toBeGreaterThan(0);
+    const done = run(valid(back), { kind: "tick" }, at + SEC + RECOVERY_SEC * SEC, withClass("relevant"));
+    expect(valid(done).drift.phase).toBe("ON_TASK");
+    expect(publishes(done.effects)).toBeGreaterThan(0);
+  });
+
+  it("an EXCLUDED page the user opens is published as `excluded`, with no drift at all", () => {
+    const st = started();
+    const r = run(st, input("excluded", T0 + MIN), T0 + MIN, withClass("excluded"));
+    const state = valid(r);
+    expect(state.drift.phase).toBe("ON_TASK");
+    expect(publishes(r.effects)).toBeGreaterThan(0);
+    expect(buildSnapshot(state, [], undefined, T0 + MIN).session?.status).toBe("excluded");
   });
 });

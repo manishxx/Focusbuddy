@@ -326,9 +326,12 @@ One adapter, `src/shell/adapters/inject.ts`, is the only place that calls
 - It checks the optional host permission with `chrome.permissions.contains` first, and
   returns `permission_missing` rather than throwing.
 - It never injects into an excluded, internal or incognito tab.
-- Day 09 ships the adapter and its guard tests. The overlay content itself stays Day 14;
-  the AC-10 network test (Day 05 F4) injects the real overlay bundle and asserts zero
-  requests from the tab.
+- Day 09 ships the adapter and its guard tests. **Corrected Day 14 (D-058): the overlay
+  content is Day 16, not Day 14.** The roadmap's Day 14 row is the integration review and
+  its Day 16 row is the content-script overlay, so the overlay bundle and this adapter's
+  wiring into the service worker go to Day 16, with the overlay they inject. The AC-10
+  network test (Day 05 F4) that watches the *tab's* own requests therefore also waits for
+  Day 16; Day 14 makes AC-10 real for every context that exists today.
 
 ## 6. Deletion steps 1–3 and 7 (DATA_MODEL §6)
 
@@ -372,7 +375,7 @@ call), `E_INJECT_NO_PERMISSION`, `E_INJECT_FAILED`,
 | AC-18 | Unit: 50 identical title updates → one observation. A YouTube SPA navigation with the bare title "YouTube" → `placeholder`, then the real title → a second observation **and a second segment** (the reason changes, so it is not the same context) |
 | AC-20 | Unit: with no session, every listener does zero Chrome calls after the single gate read, and `segments` stays empty. Real Chrome: a scripted browse with no session writes nothing |
 | AC-21 | Real Chrome with a private window: off → no events; on → segments with no host, and an all-stores scan finds no private host |
-| AC-10 | Deferred to Day 14 with the overlay bundle; the injection adapter's guards are tested now |
+| AC-10 | **Corrected Day 14 (D-058).** Day 14's scripted study session (`npm run e2e:study`, `docs/INTEGRATION_SPEC.md`) asserts zero requests from the service worker, every extension page and the offscreen document across a full session, with positive controls. The **content-script context is not covered**, because no content script exists yet; it arrives with the overlay on Day 16. The injection adapter's guards are unit-tested from Day 09 |
 
 ## 9. Explicitly not this day
 

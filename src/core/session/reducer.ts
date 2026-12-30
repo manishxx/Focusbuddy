@@ -641,7 +641,15 @@ function tick(st: ActiveState | null, ctx: Ctx): ReduceResult {
   const d = withDrift(st, evaluateDrift(st.drift, here, here, ctx.at, thresholds(ctx), ctx.newId));
   // Nothing changed: no write, except a periodic lastSeenAt refresh (reconciliation needs it).
   const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...d.state, lastSeenAt: ctx.at } : d.state;
-  return ok(next, [...d.effects, ...presentation(next, ctx.at, ctx.privateNotifications)]);
+  // D-061: a threshold crossed by a tick is as visible as one crossed by an observation,
+  // so the tick publishes too. Before this, a drift that matured while the user was simply
+  // reading one page changed nothing the user could see **anywhere**: `present.ts` badges
+  // "ON" for every ACTIVE session and has no drift branch at all, so the badge was never
+  // the half that worked (review defect 7 corrected the reason first recorded here). A
+  // tick that moved nothing still writes nothing and publishes nothing — `d.state === st`
+  // is that test.
+  const visible: Effect[] = d.state === st ? [] : [{ type: "PublishSnapshot" }];
+  return ok(next, [...d.effects, ...presentation(next, ctx.at, ctx.privateNotifications), ...visible]);
 }
 
 /** The input is untrusted at runtime, whatever its declared type says. */
@@ -1050,7 +1058,11 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
     // `reason` is part of the comparison (D-031), so a placeholder title becoming the
     // real one is a NEW segment and no stored segment keeps a stale reason.
     const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...base, lastSeenAt: ctx.at } : base;
-    return ok(next, d.effects);
+    // D-061: the panel reads `ui.snapshot` and nothing else, so a phase that moved here
+    // must be published or the user never sees it. `withDrift` returns the state it was
+    // given when the evaluation moved nothing, so "an observation that changes nothing
+    // writes nothing, and publishes nothing" still holds.
+    return ok(next, d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" }]);
   }
 
   // At the cap the open row IS the row the repository will keep extending, and nothing
@@ -1062,7 +1074,11 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
   const cap = ctx.segmentCap ?? SEGMENT_CAP;
   if (open !== undefined && open.segmentSeq >= cap - 1) {
     const next = ctx.at - st.lastSeenAt >= LAST_SEEN_REFRESH_MS ? { ...base, lastSeenAt: ctx.at } : base;
-    return ok(next, d.effects);
+    // D-061: the panel reads `ui.snapshot` and nothing else, so a phase that moved here
+    // must be published or the user never sees it. `withDrift` returns the state it was
+    // given when the evaluation moved nothing, so "an observation that changes nothing
+    // writes nothing, and publishes nothing" still holds.
+    return ok(next, d.state === st ? d.effects : [...d.effects, { type: "PublishSnapshot" }]);
   }
 
   const effects: Effect[] = [...d.effects];
@@ -1106,7 +1122,14 @@ function observation(st: ActiveState | null, obs: Observation, ctx: Ctx): Reduce
     },
     ...(relevant && { lastRelevant: { tabId: obs.tabId, host, at } }),
   };
-  return ok(next, effects);
+  // D-061: this branch is reached only because the tab, host, class or reason changed,
+  // and `status` is derived from the drift phase and `current.class` (snapshot.ts
+  // `statusOf`) — so `excluded` and `unsure`, like every drift phase, reach the panel
+  // only from here. DRIFT_SPEC §1.1 names the panel as well as the badge as the visible
+  // consequence of DRIFTED, and neither was wired: the badge carries only the session's
+  // existence (`present.ts`, no drift branch), so a drift was invisible in every surface.
+  // The engine still publishes nothing when the content is unchanged (`snapshotKey`).
+  return ok(next, [...effects, { type: "PublishSnapshot" }]);
 }
 
 function startNotification(id: string, task: string, plannedMin: number, generic: boolean): Effect {

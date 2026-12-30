@@ -162,8 +162,17 @@ const observeCache = createContextCache({
   now: () => systemClock.now(),
   ownExtensionOrigin: () => chrome.runtime.getURL("").replace(/\/$/, ""),
   readPrefs: async () => {
-    const engine = await boot.engine();
-    return (await engine.run((repos) => repos.prefs.get())).prefs;
+    // D-062: deliberately NOT through `engine.run`. Effects are executed inside the
+    // engine's serial queue, and the `ShowRecovery` effect calls `observeContext()` for
+    // the title gate (ADR-0008); a queued read from there waits on the very job that is
+    // calling it, and the queue is then stuck for the life of the worker — every later
+    // command from the panel goes unanswered. `prefs.get` is one storage read with no
+    // reducer and no cross-key invariant, so it needs no serialisation, and any write
+    // through the engine's repositories invalidates this cache anyway (m7).
+    await boot.engine();
+    const repos = opened?.repos;
+    if (repos === undefined) throw new Error("storage_unavailable");
+    return (await repos.prefs.get()).prefs;
   },
 });
 
@@ -201,7 +210,7 @@ const deletePorts: DeletePorts = {
     removeAll: () => chrome.contextMenus.removeAll(),
   },
   teardown: {
-    // Day 09 injects no overlay yet (Day 14), so there is nothing to remove.
+    // No overlay is injected yet (Day 16 since D-058 moved it), so there is nothing to remove.
     removeOverlays: () => Promise.resolve(),
     closeOffscreen: async () => {
       try {

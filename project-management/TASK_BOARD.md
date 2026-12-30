@@ -17,23 +17,35 @@
 - [x] D07 Session state machine, engine, reconciliation, router; AC-02 e2e; review + re-check
 - [x] D08 Task parser, site dictionary, parse.intent, 118 fixtures; review + re-check (AC-01)
 - [x] D09 Observation pipeline, exclusion data, segments, deleteAll 1–3/7, injection adapter; review + 2 fix rounds (AC-17/18/20, AC-21 partly)
+- [x] D10 Idle/focus adapter, attention reducer handling, 2 s unfocus debounce; AC-19 e2e; review + re-check
+- [x] D11 Rule-based relevance classifier and topic context; review + re-check
+- [x] D12 Drift evaluator and the real session summary; review + re-check (AC-23)
+- [x] D13 Side panel (F-009), the first surface a user can see; review (1 Critical, 5 Major, 12 Minor) all applied + re-check
 
-## Waiting on owner (none block Day 10)
+## Waiting on owner (none block Day 14)
 - [ ] Remaining manual checks: M2, M4, M5, M8, M11, M13, M16–M19, and M7 with system volume muted. Needs macOS notifications for Chrome turned on
 - [ ] Android device available? (PRD OQ-5). Needed before Day 22
 - [ ] Approve downloading Chrome for Testing 120 (M22; the Day 05 check was skipped without it)
 - [ ] M20 (V7 focus), M21 (toolbar colours) and **M23 (AC-21 in a private window)** in `tests/manual/OWNER_CHECKS.md`
 
-## Next (Day 10 — idle and attention)
-- [ ] D10-A1 Attention design detail: `chrome.idle` integration, the attention input the resolver's `focusChanged(false)` has nowhere to send, the 2 s debounce (ARCH §13 V7), what pauses the drift accumulator (FR-M3, AC-19)
-- [ ] D10-B1 Idle/focus adapter + reducer attention handling; `BROWSER_UNFOCUSED` reachable; segment `attention` follows it
-- [ ] D10-C1 Deterministic idle e2e (15 s threshold) covering the Day 07 restart test's idle case; AC-19; independent review
+## Next (Day 14 — integration review and the scripted study session)
+- [x] D14-A1 `docs/INTEGRATION_SPEC.md`: the seven integration seams no test crosses, the step-by-step study-session script, the AC-10 observation method, and the D-055 fix this day must land first
+- [x] D14-B1 The D-055 fix in the builder: `endsAt()` freezes on the open pause whatever the state, and `buildSnapshot` emits `pausedAt` for `ON_BREAK` too — verified by the architect's own probe through the real reducer, plus a negative control (D-060)
+- [x] D14-B2 `tests/e2e/study.mjs` — one Chrome, one session, the real clock: panel → router → engine → snapshot → panel, a real drift episode and recovery, pause, break, extend, stop, the summary, a privacy scan, and zero network requests throughout
+- [x] D14-C1 Independent review (APPROVE WITH CHANGES; 4 blocking items, all closed) and the day's records
+- [x] D14-C2 Fix the two integration defects the scripted session found in `src/`: the unpublished drift phase (D-061) and the recovery deadlock (D-062)
+- [x] D14-C3 Close the m7 stale-cache race the review found in the D-062 fix (D-064)
+- [x] D14-C4 Harness defects the review found in `tests/e2e/study.mjs`, handed back to its author: the enginePing check's window, the attention-assertion claim, `idlePatchAlive`, the inert `idleThresholdSec` write, two self-comparisons, and the two AC-10 contexts with no positive control
 
 ## Carry-over
 - Day 10: real lock check stays manual (no scripted way to lock the screen).
 - Day 11: the classifier replaces `classifyPreliminary`; remove the `unclassified` reason code; consume `mixedUseFor()`.
 - Day 12: the summary and timeline must not read as "you did nothing" when a user's own subject is a sensitive one (OBSERVATION_SPEC §9).
-- Day 14: wire `src/shell/adapters/inject.ts` into the SW with the overlay bundle; AC-10 network-silence test.
+- ~~Day 14: wire `src/shell/adapters/inject.ts` into the SW with the overlay bundle; AC-10
+  network-silence test.~~ **Moved to Day 16 (D-058)**, where the overlay the adapter injects
+  actually lives; the roadmap's Day 14 row is the integration review. Day 14 makes AC-10 real
+  for the service worker, the extension pages and the offscreen document; the content-script
+  context stays uncovered until there is a content script.
 - Before release: remove `not_implemented`; real safe-mode boot and browser-restart (J10) checks in Chrome.
 - Day 13: move the hard-coded UI strings listed in `src/ui/shared/product.ts` into the bank. **Done
   for the panel's own copy; the manifest and `<title>` strings stay, because moving them needs

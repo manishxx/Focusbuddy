@@ -6,7 +6,15 @@ import { alarmsFor, presentation } from "../../../src/core/session/present";
 import { buildSnapshot, snapshotKey, statusOf, type SnapshotStatus } from "../../../src/core/session/snapshot";
 import { format, hasMessage } from "../../../src/core/messages";
 import { buildSessionRecord } from "../../../src/core/session/summary";
-import { elapsedMs, endsAt, naturalEndAt, pausedMs, remainingMs, totalMs } from "../../../src/core/session/time";
+import {
+  elapsedMs,
+  endsAt,
+  naturalEndAt,
+  openPause,
+  pausedMs,
+  remainingMs,
+  totalMs,
+} from "../../../src/core/session/time";
 import { validateActiveState, validateSessionRecord } from "../../../src/core/storage/validate";
 import type { ActiveState } from "../../../src/core/types";
 import { activeState } from "../storage/fixtures";
@@ -35,6 +43,36 @@ describe("time", () => {
     expect(pausedMs(p, T0 + 50 * MIN, "pause")).toBe(30 * MIN);
     expect(pausedMs(p, T0 + 50 * MIN, "break")).toBe(0);
     expect(elapsedMs(p, T0 - MIN)).toBe(0);
+  });
+  // D-055: the freeze is conditioned on the open pause, not on the state. A break carries
+  // one (kind "break"), so its remaining time is frozen in fact and its `endsAt` must be
+  // frozen with it. Before Day 14 this returned `now + remaining` and moved with `now`.
+  it("ON_BREAK endsAt is frozen on the open pause, and does not move as now advances", () => {
+    const b = valid(run(started(), cmd("break.start", { minutes: 5 }), T0 + MIN));
+    const s = b.session;
+    expect(s.state).toBe("ON_BREAK");
+    expect(openPause(s)).toEqual({ from: T0 + MIN, kind: "break" });
+    // One minute of the hour was spent before the break began; 59 stay frozen.
+    expect(remainingMs(s, T0 + MIN)).toBe(59 * MIN);
+    expect(endsAt(s, T0 + MIN)).toBe(T0 + 60 * MIN);
+    for (const later of [T0 + 2 * MIN, T0 + 11 * MIN, T0 + 60 * MIN, T0 + 239 * MIN]) {
+      expect(remainingMs(s, later)).toBe(59 * MIN);
+      expect(endsAt(s, later)).toBe(T0 + 60 * MIN);
+    }
+    // The frozen remainder reads the same way in both stopped states, by one rule.
+    const open = openPause(s);
+    expect(endsAt(s, T0 + 99 * MIN) - (open?.from ?? 0)).toBe(59 * MIN);
+  });
+  it("ACTIVE has no open pause, so the fix cannot change its answer", () => {
+    // The invariant the freeze rests on, and the proof that widening the condition from
+    // `state === "PAUSED"` to "an open pause exists" leaves ACTIVE alone: with no open
+    // pause the function still takes the `now + remaining` branch, for every `now`.
+    for (const a of [started().session, s]) {
+      expect(openPause(a)).toBeUndefined();
+      for (const now of [T0, T0 + 10 * MIN, T0 + 30 * MIN, T0 + 999 * MIN]) {
+        expect(endsAt(a, now)).toBe(now + remainingMs(a, now));
+      }
+    }
   });
 });
 
@@ -129,6 +167,51 @@ describe("buildSnapshot (API_CONTRACTS §6)", () => {
       expect(hasMessage(key), key).toBe(true);
       if (hasMessage(key)) expect(format(key, {}).trim(), key).not.toBe("");
     }
+  });
+  // ---- D-055 ----
+  it("ON_BREAK carries pausedAt too, and endsAt - pausedAt is the frozen remainder", () => {
+    const b = valid(run(started(), cmd("break.start", { minutes: 5 }), T0 + MIN));
+    const snap = buildSnapshot(b, [], undefined, T0 + MIN).session;
+    expect(snap?.state).toBe("ON_BREAK");
+    expect(snap?.pausedAt).toBe(T0 + MIN);
+    expect(snap?.endsAt).toBe(T0 + 60 * MIN);
+    expect((snap?.endsAt ?? 0) - (snap?.pausedAt ?? 0)).toBe(59 * MIN);
+    // `breakEndsAt` is a different fact and is untouched: when the break ends, not when
+    // the session's clock stopped.
+    expect(snap?.breakEndsAt).toBe(T0 + 6 * MIN);
+    expect(snap?.breakEndsAt).not.toBe(snap?.pausedAt);
+  });
+  it("the same ON_BREAK snapshot read later yields the same remaining time (the D-055 fault itself)", () => {
+    // The snapshot is republished only when its content changes, and sitting in a break
+    // changes nothing. So the snapshot built at the moment the break starts is the one a
+    // page still holds ten minutes later; the remainder derived from it must be identical.
+    const enteredAt = T0 + MIN;
+    const b = valid(run(started(), cmd("break.start", { minutes: 5 }), enteredAt));
+    const snap = buildSnapshot(b, [], undefined, enteredAt);
+    const session = snap.session;
+    expect(session).not.toBeNull();
+    if (session === null) return;
+    const pair = (): number => session.endsAt - (session.pausedAt ?? 0);
+    expect(pair()).toBe(59 * MIN);
+    // Ten minutes of wall clock, no republish, same object.
+    const later = enteredAt + 10 * MIN;
+    expect(pair()).toBe(59 * MIN);
+    // And this is what the fault looked like: reading the one field against the clock.
+    expect(session.endsAt - later).toBe(49 * MIN);
+    // The key is unchanged, which is *why* nothing was republished.
+    expect(snapshotKey(snap)).toBe(snapshotKey(buildSnapshot(b, [], undefined, later)));
+  });
+  it("a paused snapshot and a break snapshot report the frozen remainder by the same rule", () => {
+    const p = valid(run(started(), cmd("session.pause"), T0 + 5 * MIN));
+    const b = valid(run(started(), cmd("break.start", { minutes: 5 }), T0 + 5 * MIN));
+    for (const st of [p, b]) {
+      const snap = buildSnapshot(st, [], undefined, T0 + 40 * MIN).session;
+      expect(snap?.pausedAt).toBe(T0 + 5 * MIN);
+      expect((snap?.endsAt ?? 0) - (snap?.pausedAt ?? 0)).toBe(55 * MIN);
+    }
+  });
+  it("ACTIVE still has no pausedAt", () => {
+    expect(buildSnapshot(started(), [], undefined, T0 + MIN).session?.pausedAt).toBeUndefined();
   });
   it("snapshotKey ignores `at`", () => {
     const a = buildSnapshot(started(), [], undefined, T0 + MIN);
