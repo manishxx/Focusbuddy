@@ -13,6 +13,7 @@ import {
   validateMeta,
   validateOverride,
   validatePreferences,
+  validateQuiet,
 } from "../../core/storage/validate";
 import type { ActiveState, DiagEntry, Meta, Override, Preferences } from "../../core/types";
 import { LIMITS } from "../../core/storage/validate";
@@ -25,8 +26,10 @@ export const KEY_OVERRIDES = "overrides.global";
 export const KEY_ACTIVE = "session.active";
 export const KEY_META = "meta";
 export const KEY_DIAG = "diag.log";
+/** ADR-0010: the persisted mute. One instant, no host, no title, no path. */
+export const KEY_QUIET = "policy.quiet";
 /** All storage.local keys this layer owns (the migration input). */
-export const LOCAL_KEYS = [KEY_PREFS, KEY_OVERRIDES, KEY_ACTIVE, KEY_META, KEY_DIAG] as const;
+export const LOCAL_KEYS = [KEY_PREFS, KEY_OVERRIDES, KEY_ACTIVE, KEY_META, KEY_DIAG, KEY_QUIET] as const;
 
 export type WriteResult = { ok: true } | { ok: false; errors: string[] };
 
@@ -243,5 +246,39 @@ export function metaRepo(local: KvArea): MetaRepo {
       await withKeyLock(local, KEY_META, (w) => w.set(r.value));
       return { ok: true };
     },
+  };
+}
+
+// ---- the persisted mute (ADR-0010) ----
+
+export interface QuietRepo {
+  /**
+   * The stored `mutedUntil`, or `null` when there is none. **Absence is the default**, so
+   * an install, a wiped key and a key that fails validation all read the same: not muted.
+   * A corrupt quiet must not be able to silence the product for ever, so an invalid value
+   * is treated as absent rather than trusted — and, because it can only ever be wrong in
+   * the direction of less quiet, it is not even worth a diag code.
+   */
+  get(): Promise<number | null>;
+  /** Writes one instant. An invalid value is refused and nothing is written. */
+  set(mutedUntil: unknown): Promise<WriteResult>;
+  clear(): Promise<void>;
+}
+
+export function quietRepo(local: KvArea): QuietRepo {
+  return {
+    async get() {
+      const raw = await local.get(KEY_QUIET);
+      if (raw === undefined) return null;
+      const r = validateQuiet(raw);
+      return r.ok ? r.value.mutedUntil : null;
+    },
+    async set(mutedUntil) {
+      const r = validateQuiet({ mutedUntil });
+      if (!r.ok) return r;
+      await withKeyLock(local, KEY_QUIET, (w) => w.set(r.value));
+      return { ok: true };
+    },
+    clear: () => withKeyLock(local, KEY_QUIET, (w) => w.remove()),
   };
 }

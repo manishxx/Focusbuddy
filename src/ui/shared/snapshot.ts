@@ -44,6 +44,7 @@ const NOTICE_CODES: readonly NoticeCode[] = [
   "alert_channel_unavailable",
   "overlay_permission_missing",
   "overlay_unavailable_page",
+  "overlay_disabled",
   "storage_error",
   "prefs_reset",
   "safe_mode",

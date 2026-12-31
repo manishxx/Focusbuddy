@@ -28,12 +28,46 @@
 - [ ] Approve downloading Chrome for Testing 120 (M22; the Day 05 check was skipped without it)
 - [ ] M20 (V7 focus), M21 (toolbar colours) and **M23 (AC-21 in a private window)** in `tests/manual/OWNER_CHECKS.md`
 
-## Next (Day 16 — the Strict in-page overlay)
-- [ ] D16-A1 `docs/OVERLAY_SPEC.md`: the content-script bundle and its CSP, what the overlay may and may not read from the page (nothing), escape and countdown, the fallback when injection is refused, and the AC-04/AC-06 re-runs the new channel makes possible
-- [ ] D16-A2 **Data-model decision for B-014**: where the hourly cap and `mutedUntil` live when no session is active. This is an approval gate (AGENTS.md §5) and needs an ADR, not a patch — the user's own mute surviving a stop is the half that matters
-- [ ] D16-B1 The content script and the overlay itself, with the level-3 rung wired and the ceiling raised
-- [ ] D16-B2 B-014, to the Day 16 ADR; and the pause half of the mute bug (a pause moves the session's end, so a mute pinned before it loses its tail)
-- [ ] D16-C1 Independent review; AC-05/AC-24; **AC-10 for the content-script context, which F-024 has never been able to claim**; the deliberate removal of the dead `currentCheckIn()` machinery (D-083)
+## In progress (Day 16 — the Strict in-page overlay)
+- [x] D16-A1 `docs/OVERLAY_SPEC.md` v1.0: what Day 03 already settled and is not being re-decided, when an overlay happens, the permission and its gesture, what the overlay renders and what it never does, AC-10 for the content-script context, and what the day cannot prove
+- [x] D16-A2 **ADR-0009** — the deliverable ceiling becomes a set of channels, because after today the build can deliver levels 1 and 3 but not 2 (D-085)
+- [x] D16-A3 **ADR-0010** — the user's quiet outlives the session; the hourly cap is derived from the records rather than stored (D-086, closing B-014)
+- [x] D16-B1 ADR-0009 in the policy: `channels` replaces `maxLevel`, the clamp derives from the set, `ladderCapped` asks the set, and a non-contiguous ceiling becomes testable. The implementer read my brief's contradiction about cumulative rungs, implemented the reading that works, and said so (D-088)
+- [x] D16-B2 The overlay itself: `src/content/overlay.ts`, the shell adapter, the SW wiring, the permission request on a real gesture, and the panel's refusal notice. Refused my §4 self-close sentence on three counts and was right (D-092); reported that its own integration was in the wrong place and why (D-093)
+- [x] D16-B3 ADR-0010: the derived hourly cap and the persisted mute; then `ShowOverlay` as an effect, the two never-raised overlay notices, and the TTL self-dismissal (D-093, D-094, D-092). Found that ADR-0010 silently changed the cooldown's scope and that a sentence in a spec it could not edit had become false (D-090, D-091)
+- [x] D16-B4 Extracting `src/shell/adapters/overlayLifecycle.ts`, because B3's TTL timer could not be unit tested at all while it lived in `sw.ts` — and that timer writes `dismissed` into a user's record
+- [x] D16-C1 Independent review by an agent that implemented none of it. Found two S2 defects, one of them inside a fix I had made and reported closed the same day (D-098), and the missing e2e below (D-100)
+- [x] D16-C2 The deliberate removal of the dead `currentCheckIn()` machinery (D-083). The implementer proved the replacement assertion I specified **cannot** be written, which turned out to mean the snapshot seeding was dead too (D-097)
+- [x] D16-C3 The review's four actionable defects: the ladder notice's branch order, the refused response that destroyed the live nonce, the navigation race's missing outcome, and the silently-lost TTL alarm (B-015..B-018, D-098..D-102)
+- [x] D16-C4 `tests/e2e/overlay.mjs` + an `e2e:overlay` script — **the day's acceptance evidence, which no unit test can stand in for**: §8.9's expando assertion (the one unmeasured assumption the whole nonce channel rests on), §8.4's synthetic click paired with a real trusted one, §8.6's AC-10 sweep with its positive control, §8.1's AC-05 sequence, the T9 navigation race, and the AC-24 clamp path
+
+> **Why D16-C4 exists as its own row (D-100).** Day 15 had an explicit e2e *implementer* task
+> (D15-B3). Day 16 did not: the same assertions were written into **D16-C1, the review task** —
+> where rule 2 forbids the reviewer from producing them, and its brief forbade running `e2e:*`
+> anyway. The reviewer found this by reading the board. It is D-084's failure in a new shape:
+> acceptance criteria, like decisions implying `src/` work, must name the task that carries them.
+
+- [x] D16-C5 the architect's owed re-run of the B-015…B-018 negative controls, on a tree nobody else was in — all four bite; evidence in `BUG_TRACKER.md`
+- [x] D16-C6 **B-021 / ADR-0011** — the overlay's life follows the answer, not the delivery: `removeStale`'s guard loses `pending`, `answered(interventionId)` closes the other-surface hole at `createResponder`, and `lifecycle.test.ts:246` stops asserting the bug. Plus **B-022**, the undetermined-vs-missing overlay in `deliverableChannels()`, with the three session-start sentences that must not move
+- [x] D16-C7 independent review of D16-C6 — **not its implementer** (rule 2)
+- [x] D16-C8 re-run `e2e:overlay` against the fix. **AC-05 is not claimed until this is green**; the suite that found the defect is the evidence that it is gone
+
+> **Both C7 and C8 are blocked, and not on the code.** The reviewer and the e2e author each hit a
+> five-hour account usage limit mid-task and delivered nothing; their work so far is saved and both
+> can be resumed. Day 16 therefore ends `IMPLEMENTED` and unit-green, **not** `TESTED`, **not**
+> `DONE`, and **not merged** — rule 6 needs the review, and AC-05 needs the measurement that found
+> the defect in the first place. Resume both before starting Day 17.
+>
+> **Resolved.** Both resumed and both delivered. The review found B-024 and would not sign off
+> without it; the e2e proved B-021 fixed (10,026 ms, ended by the user) and found **B-028**, an S2
+> the code review had just missed. Both fixed, both re-measured, and `e2e:overlay` finished
+> **105/105, 6 skips, exit 0**. Day 16 is green.
+
+> **Why the day did not end at D16-C4 (D-104).** The e2e came back red on two product defects, one
+> of them S1: the overlay was being torn off the page 6–21 ms after it mounted, so the day's
+> headline feature could not be answered by anybody. Unit tests could not have found it — one of
+> them *asserted* it — and the day would have merged claiming AC-05 on the strength of 2,494
+> passing tests. That is the entire argument for D-100's row existing, made in one run.
 
 ## Done (Day 15 — gentle alerts)
 - [x] D15-A1 `docs/ALERT_SPEC.md` **v1.2**: the policy's shape, the named silence reasons and their fixed order, the ladder, the fatigue limits, the persist-before-deliver protocol, and what the day cannot prove (D-067..D-071). Amended twice by the people implementing it — v1.1 for D-072/D-073, v1.2 for D-078/D-080/D-082d and two statements of my own that were not true of the code

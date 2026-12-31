@@ -15,12 +15,12 @@
  * §2 declares `decideAlert(state, prefs, now)`. That signature cannot produce the
  * `interventionId` the `deliver` decision carries: core has no id source, and minting one
  * in here would mean `Math.random()` or a counter in module scope, both of which the
- * purity rules forbid. A fourth argument carries the generator, and the deliverable
- * ceiling with it (see `AlertContext`). Making it **required** rather than optional is
- * deliberate: a caller still written to the three-argument contract fails to compile,
- * loudly, instead of silently receiving a wrong level.
+ * purity rules forbid. A fourth argument carries the generator, and the set of channels
+ * the shell can deliver with it (see `AlertContext`). Making it **required** rather than
+ * optional is deliberate: a caller still written to the three-argument contract fails to
+ * compile, loudly, instead of silently receiving a wrong level.
  */
-import type { ActiveState, InterventionLevel, Mode, Preferences } from "../types";
+import type { ActiveState, DeliveryChannel, InterventionLevel, Mode, Preferences } from "../types";
 import { inQuietHours } from "./quiet";
 
 export type SilenceReason =
@@ -45,27 +45,53 @@ export type AlertDecision =
   | { kind: "silent"; reason: SilenceReason };
 
 /**
+ * The channels the shell can deliver **at this instant** (ADR-0009).
+ *
+ * The element type is `DeliveryChannel`, the same union `InterventionRecord.deliveredVia`
+ * is written in, rather than a second union of its own. The two questions differ — this
+ * one is prospective ("what can carry a check-in"), `deliveredVia` is retrospective
+ * ("what did") — but the one thing that must never drift between them is the *spelling*
+ * of `sound` and `overlay`: a ladder that asked for `"overlay"` while the record claimed
+ * `"over-lay"` would type-check and be wrong for ever. One union, pinned once, and
+ * `RUNG_CHANNELS` below is the single place that says which of those words name a rung.
+ * `DeliveryChannel` also carries `"page"`, which names no rung; a set is allowed to hold
+ * channels the ladder never asks about, because deliverability only ever asks whether
+ * the channels a rung *does* name are present.
+ */
+export type DeliverableChannels = ReadonlySet<DeliveryChannel>;
+
+/**
  * The two things the decision needs that are not state, preferences or the instant.
  *
  * `newId` is structurally the reducer's `ctx.newId`, so the reducer can pass its own
  * `ctx` straight in.
  *
- * `maxLevel` is the **deliverable ceiling**: the highest rung of §3's ladder the shell
- * can actually perform on this build. It is an argument and not a field on `Preferences`
- * on purpose. What the shell can do is a property of the build and of the runtime grant
- * (is there an offscreen document, has Day 16 shipped the overlay, did the user allow
- * notifications), not of the user's wishes; putting it in `Preferences` would make it
- * stored, validated and editable, and would let a record written by a later build claim
- * that level 3 is deliverable on one that cannot deliver it — the exact invisible
- * under-service D-067 forbids. As an argument it is stated at the call site, so raising
- * the ceiling on Day 16 and Day 17 is one line in the shell and no migration anywhere.
- * It defaults to `DELIVERABLE_LEVEL_TODAY`, which is what this build can do, so a caller
- * that omits it gets the honest answer rather than an optimistic one.
+ * `channels` is what the shell can actually deliver right now (ADR-0009, superseding
+ * D-073's `maxLevel`). It is an argument and not a field on `Preferences` on purpose.
+ * What the shell can do is a property of the build and of the runtime grant (is there an
+ * offscreen document, is the overlay switched on, is the host permission still granted,
+ * can this tab run a content script at all), not of the user's wishes; putting it in
+ * `Preferences` would make it stored, validated and editable, and would let a record
+ * written by a later build claim that level 3 is deliverable on one that cannot deliver
+ * it — the exact invisible under-service D-067 forbids.
+ *
+ * **It is required, and there is no default.** D-073 made `decideAlert` required in
+ * `EngineOptions` for this reason, and the reason is stronger here: a default set could
+ * only be the channels that are unconditional, which from Day 16 means a default that
+ * omits the overlay this build *has*. A caller who forgot to pass the set would then
+ * deliver notifications to a user who switched the overlay on, and never see a failure —
+ * a channel that exists, is tested, and nobody can reach, which is the D-072 fault
+ * ADR-0009 rejects by name. A missing argument must be a compile error instead.
+ *
+ * **Nothing here caches it.** The overlay's availability is per *intervention*: the user
+ * can revoke the host permission between two check-ins, and the drifted tab may be one no
+ * content script can run in. The set is therefore passed in on every call, and is never
+ * stored, derived once per session, or memoised.
  */
 export type AlertContext = {
   /** Random id source; must match ^[A-Za-z0-9_-]{1,64}$ (DATA_MODEL §8.1). */
   newId: () => string;
-  maxLevel?: InterventionLevel;
+  channels: DeliverableChannels;
 };
 
 /** §5.1: the hourly window, in milliseconds. */
@@ -80,8 +106,8 @@ export const MAX_REPEATS_PER_EPISODE = 2;
 /** The top of §3's ladder. */
 export const MAX_LEVEL: InterventionLevel = 3;
 
-/** §3: the two channels that exist today are level 0 and level 1. */
-export const DELIVERABLE_LEVEL_TODAY: InterventionLevel = 1;
+/** The bottom of §3's ladder: the lowest level a delivery can be recorded at. */
+export const MIN_LEVEL: InterventionLevel = 1;
 
 /** §5.2: inside quiet hours an intervention is visual only, i.e. level 1 at most. */
 export const QUIET_HOURS_LEVEL: InterventionLevel = 1;
@@ -173,18 +199,105 @@ export function decidedLevel(mode: Mode, repeat: number): InterventionLevel {
 }
 
 /**
- * The highest level that may actually be delivered right now: the shell's ceiling, and
- * quiet hours, whichever is lower (§0/D-067, §5.2).
+ * §3's rungs, as the channels each one **introduces** (ADR-0009).
+ *
+ * Level 0's channels — the badge and the panel's status row — name no entry here because
+ * they are unconditional: the shell always has a badge and always publishes a snapshot,
+ * so no set can be missing them.
+ *
+ * ### Why a rung names only the channel it adds, and not its lower rungs' as well
+ * ADR-0009 can be read two ways on this, and the two readings disagree. Its prose says
+ * "Level 2 names `sound`… Level 3 names `overlay`" — each rung naming its own addition —
+ * while the brief that commissioned this change says level 3 "names the overlay **as
+ * well**", which reads as cumulative. Cumulative cannot be what is meant: under it level
+ * 3 names `sound` too, so today's set would make level 3 undeliverable and clamp it to
+ * level 1 — the direct opposite of the behaviour ADR-0009 states three times, settles its
+ * Strict walk-through on ("Alert 3 → the overlay"), and names as the assertion this whole
+ * change exists to make expressible. So: each rung names what it introduces.
+ *
+ * The cost is stated rather than hidden. A level-3 delivery today carries the overlay and
+ * the notification but **not** the sound, so it is not §3's full level-3 rung, and it is
+ * recorded as level 3 with no `clampedFrom`. ADR-0009 accepts that knowingly: what is
+ * monotonic is what the person is actually given, the integer labels are an
+ * implementation detail, and the record is free to read 1, 1, 3. Day 17 adds `sound` to
+ * the set and the question stops being askable.
  */
-export function deliverableCeiling(prefs: Preferences, now: number, maxLevel?: InterventionLevel): InterventionLevel {
-  const shell = maxLevel ?? DELIVERABLE_LEVEL_TODAY;
-  if (!inQuietHours(prefs.quietHours, now)) return shell;
-  return shell < QUIET_HOURS_LEVEL ? shell : QUIET_HOURS_LEVEL;
+export const RUNG_CHANNELS: Readonly<Record<InterventionLevel, readonly DeliveryChannel[]>> = Object.freeze({
+  1: Object.freeze(["notification"] as const),
+  2: Object.freeze(["sound"] as const),
+  3: Object.freeze(["overlay"] as const),
+});
+
+/** ADR-0009: a level is deliverable when **every** channel its rung names is in the set. */
+export function levelIsDeliverable(level: InterventionLevel, channels: DeliverableChannels): boolean {
+  return RUNG_CHANNELS[level].every((c) => channels.has(c));
 }
 
 /**
- * True when the mode's ladder cannot reach its top rung on this build — a Strict session
- * on a build with no sound and no overlay.
+ * The highest rung at or below `upTo` that the set can deliver, or `undefined` when it
+ * can deliver none of them.
+ *
+ * It walks **down** from `upTo` rather than up from the bottom, because the ladder is no
+ * longer a prefix of what the shell can do: with `{badge, panel, notification, overlay}`
+ * and no sound, rung 2 is a hole between two rungs that work, and "the first rung that
+ * fails" is not an answer to this question.
+ */
+export function highestDeliverableLevel(
+  channels: DeliverableChannels,
+  upTo: InterventionLevel,
+): InterventionLevel | undefined {
+  for (let i = LADDER.length - 1; i >= 0; i -= 1) {
+    const rung = LADDER[i];
+    if (rung !== undefined && rung <= upTo && levelIsDeliverable(rung, channels)) return rung;
+  }
+  return undefined;
+}
+
+/**
+ * What a decided level actually becomes: `decided` itself when the shell can deliver it,
+ * and the highest deliverable level below it when it cannot (ADR-0009, §0/D-067, §5.2).
+ *
+ * This replaces `deliverableCeiling`, and replaces rather than wraps it, because a single
+ * integer ceiling can no longer answer the question. With `{badge, panel, notification,
+ * overlay}` the highest deliverable level is 3, so a ceiling of 3 would wave level 2
+ * through and hand the shell a sound it does not have, and a ceiling of 1 would leave the
+ * overlay unreachable. The clamp has to be asked about the decided level, not the build.
+ *
+ * ### How quiet hours compose with the set
+ * Quiet hours **cap the decided level at `QUIET_HOURS_LEVEL` first**, and the channel set
+ * clamps whatever survives that cap. Both steps only ever lower the level, so their order
+ * cannot change the answer's direction — but it is stated, and tested, because the other
+ * order is a different function. At 3 a.m. the user asked for a visual check-in, so the
+ * decision is capped to level 1 and the set is then asked whether level 1 can be
+ * delivered; the set is never allowed to carry a level 3 past a quiet window because
+ * level 2 happens to be the rung that is missing.
+ *
+ * A set that can deliver no rung at all — one with no `notification`, which §5.2's cap
+ * also reduces to — still yields `MIN_LEVEL`. Level 0's channels are unconditional, so the
+ * badge and the panel carry the check-in, and whether the notification itself reached the
+ * user is a *delivery* fact the record already tells the truth about: the reducer's
+ * `DELIVERED_VIA` writes `["panel"]` for a notification Chrome refused and does not claim
+ * the channel (D-077). Decision time is the wrong place to pretend to know that.
+ */
+export function deliverableLevel(
+  decided: InterventionLevel,
+  prefs: Preferences,
+  now: number,
+  channels: DeliverableChannels,
+): InterventionLevel {
+  const capped: InterventionLevel =
+    inQuietHours(prefs.quietHours, now) && decided > QUIET_HOURS_LEVEL ? QUIET_HOURS_LEVEL : decided;
+  return highestDeliverableLevel(channels, capped) ?? MIN_LEVEL;
+}
+
+/**
+ * True when the mode's ladder cannot reach its top rung with the channels the shell can
+ * deliver — a Strict session on a build with no overlay.
+ *
+ * ADR-0009 keeps this function's job and only changes what it asks: the **top rung**, and
+ * nothing below it. With `{badge, panel, notification, overlay}` a Strict ladder reaches
+ * level 3, so this is false even though that ladder's level 2 will clamp. The clamp is
+ * what `clampedFrom` is for; this is about a rung that can never be reached at all.
  *
  * ALERT_SPEC ties the `alert_channel_unavailable` notice to a *clamp*, i.e. to
  * `clampedFrom` appearing on a decision. That leaves a hole the spec's own §0 forbids:
@@ -192,11 +305,12 @@ export function deliverableCeiling(prefs: Preferences, now: number, maxLevel?: I
  * rung is level 1, which this build can deliver) and is therefore never told that the
  * rest of their ladder is inert. The honest trigger is the mode plus the ceiling, which
  * is known before any alert is decided. The shell owns the notice, so this is exported
- * for it rather than acted on here.
+ * for it rather than acted on here. It takes the set as an argument for the same reason
+ * `AlertContext.channels` does, and is called per input rather than per session: the
+ * overlay can be switched off mid-session.
  */
-export function ladderCapped(mode: Mode, maxLevel?: InterventionLevel): boolean {
-  const shell = maxLevel ?? DELIVERABLE_LEVEL_TODAY;
-  return decidedLevel(mode, MAX_REPEATS_PER_EPISODE) > shell;
+export function ladderCapped(mode: Mode, channels: DeliverableChannels): boolean {
+  return !levelIsDeliverable(decidedLevel(mode, MAX_REPEATS_PER_EPISODE), channels);
 }
 
 const silent = (reason: SilenceReason): AlertDecision => ({ kind: "silent", reason });
@@ -246,7 +360,10 @@ export function decideAlert(state: ActiveState, prefs: Preferences, now: number,
   const delivered = policy.repeatsByEpisode[episodeId] ?? 0;
   if (delivered >= 1 + MAX_REPEATS_PER_EPISODE) return silent("episode_repeats");
 
-  // 6. cooldown — since the last delivery in this session, in any episode.
+  // 6. cooldown — since the last delivery, in any episode, and since ADR-0010 **not only
+  // in this session**: `lastDeliveredAt` is seeded at `session.start` from the hour before
+  // it, so a new session begins inside the old one's cooldown. Someone interrupted a minute
+  // ago should not buy a fresh interruption by stopping and starting (D-090).
   if (policy.lastDeliveredAt !== undefined && now - policy.lastDeliveredAt < cooldownMs(prefs, session.mode)) {
     return silent("cooldown");
   }
@@ -260,8 +377,7 @@ export function decideAlert(state: ActiveState, prefs: Preferences, now: number,
   // the decision that was not kept (§0/D-067, §5.2). Suppression nobody can see is the
   // same bug as Day 14's unpublished drift phase.
   const decided = decidedLevel(session.mode, delivered);
-  const ceiling = deliverableCeiling(prefs, now, ctx.maxLevel);
-  const level = decided <= ceiling ? decided : ceiling;
+  const level = deliverableLevel(decided, prefs, now, ctx.channels);
   return {
     kind: "deliver",
     level,

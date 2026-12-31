@@ -71,6 +71,22 @@ export type ResponderDeps = {
    * focused — a response is never refused because a tab could not be raised.
    */
   focusTab?: (tabId: number) => Promise<boolean>;
+  /**
+   * D-104: "this intervention has now been answered", for whatever else in the shell is
+   * still showing the question. Today that is the Strict overlay, which is taken down by
+   * `overlayLifecycle.answered` and only when it is up for this very intervention.
+   *
+   * It hangs here, at the one implementation every surface's response goes through — the
+   * panel, the intervention page, the notification's own buttons and the overlay itself —
+   * because the thing being closed is "the question is still on screen somewhere", which is
+   * true of a response from *any* of them. A hook per surface would be four chances to
+   * forget one. Absent (tests, or a build with no overlay) means nothing is notified.
+   *
+   * It is called after the response has been acted on and recorded, never instead of
+   * either, and a failure in it cannot fail the response: what the user asked for has
+   * already happened. Nothing here records anything — the answer is already on the record.
+   */
+  onAnswered?: (interventionId: string) => Promise<void>;
   now: () => number;
 };
 
@@ -161,6 +177,10 @@ export function createResponder(deps: ResponderDeps): Responder {
       const acted = await act(engine, parsed.value, found.lastRelevantTab);
       if (acted !== null && !acted.ok) return acted;
       await record(engine, found.record, parsed.value.response);
+      // D-104: and whatever is still asking the question comes down. After the record, so
+      // the overlay never outlives its own answer by less than the write; swallowed,
+      // because a response that happened is not failed by a removal that did not.
+      if (deps.onAnswered !== undefined) await deps.onAnswered(parsed.value.interventionId).catch(() => undefined);
       return { ok: true };
     },
   };

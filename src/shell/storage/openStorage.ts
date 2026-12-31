@@ -45,6 +45,8 @@ import {
   type OverridesRepo,
   prefsRepo,
   type PrefsRepo,
+  quietRepo,
+  type QuietRepo,
 } from "./kvRepos";
 
 /** UiSnapshot notice codes this layer raises (API_CONTRACTS §6). */
@@ -57,6 +59,8 @@ export type StorageRepos = {
   active: ActiveRepo;
   meta: MetaRepo;
   diag: DiagRepo;
+  /** ADR-0010: the mute that outlives the session. */
+  quiet: QuietRepo;
   /** null when IndexedDB couldn't be opened (safe mode). */
   segments: SegmentsRepo | null;
   interventions: InterventionsRepo | null;
@@ -283,6 +287,7 @@ export async function openStorage(options: OpenStorageOptions): Promise<OpenStor
       active,
       meta: metaRepo(local),
       diag,
+      quiet: quietRepo(local),
       segments: deps === null ? null : segmentsRepo(deps, options.segmentCap ?? SEGMENT_CAP),
       interventions: deps === null ? null : interventionsRepo(deps),
       sessions: deps === null ? null : sessionsRepo(deps),

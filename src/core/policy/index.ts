@@ -4,20 +4,23 @@ export {
   COOLDOWN_FLOOR_MIN,
   DEFAULT_MAX_PER_HOUR,
   DEFAULT_MAX_PER_SESSION,
-  DELIVERABLE_LEVEL_TODAY,
   HARD_MAX_PER_HOUR,
   HOUR_MS,
   MAX_LEVEL,
   MAX_REPEATS_PER_EPISODE,
+  MIN_LEVEL,
   QUIET_HOURS_LEVEL,
+  RUNG_CHANNELS,
   cooldownMs,
   decideAlert,
   decidedLevel,
-  deliverableCeiling,
+  deliverableLevel,
   deliveriesInLastHour,
+  highestDeliverableLevel,
   hourlyLimit,
   ladderCapped,
+  levelIsDeliverable,
   sessionLimit,
 } from "./alert";
-export type { AlertContext, AlertDecision, SilenceReason } from "./alert";
+export type { AlertContext, AlertDecision, DeliverableChannels, SilenceReason } from "./alert";
 export { MINUTES_PER_DAY, inQuietHours, localMinuteOfDay, minuteOfDay } from "./quiet";

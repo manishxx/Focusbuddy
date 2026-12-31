@@ -103,6 +103,7 @@
     "notice.notifications_unavailable": "Notifications aren't showing, so check-ins will appear here and on the toolbar icon.",
     "notice.overlay_permission_missing": "Full-page reminders need permission to show on websites. Using notifications instead.",
     "notice.overlay_unavailable_page": "Full-page reminders can't show on this kind of page, so a notification was used.",
+    "notice.overlay_disabled": "Full-page reminders are turned off, so that check-in arrived as a notification.",
     "notice.storage_error": "Focus Buddy couldn't save something. Your session is still running.",
     "notice.prefs_reset": "Some settings couldn't be read, so they were reset to defaults.",
     "notice.safe_mode": "Focus Buddy hit a problem reading its data and is running in safe mode. Your settings are unchanged.",
@@ -224,8 +225,15 @@
     "label.modeStrict": "Strict",
     "label.dismiss": "Dismiss",
     "label.openSettings": "Settings",
-    "notice.alert_channel_unavailable": "Sounds and full-page reminders aren't in this version, so check-ins arrive as notifications.",
+    "notice.alert_channel_unavailable": "Check-in sounds aren't in this version yet, so that check-in arrived without one.",
     "panel.checkIn": "This tab doesn't look like part of {task}. Pick what fits.",
-    "panel.notices": "Worth knowing"
+    "panel.notices": "Worth knowing",
+    "settings.overlay": "Full-page reminders",
+    "settings.overlayHelp": "In Strict mode, a repeated check-in can show as a panel over the page you are on.",
+    "settings.overlayEnable": "Show full-page reminders",
+    "settings.overlayCountdown": "Countdown shown on the reminder",
+    "settings.overlayShowTask": "Include the task name on the reminder",
+    "settings.overlayShowTaskHelp": "The site can read anything the reminder shows, so the task name is left off by default.",
+    "label.seconds": "{count} seconds"
   }
 }

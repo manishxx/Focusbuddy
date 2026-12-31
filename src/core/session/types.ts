@@ -8,6 +8,7 @@ import type { NoticeCode } from "./snapshot";
 import type { Classification, Observation } from "../observation/types";
 import type {
   ActiveState,
+  DeliveryChannel,
   EndReason,
   IdleStateName,
   InterventionLevel,
@@ -106,7 +107,21 @@ export type SessionInput =
    * the `notifications_unavailable` notice. An id that names no open `pending` is a
    * stale outcome (the worker restarted, D-069 already cleared it) and changes nothing.
    */
-  | { kind: "confirm"; interventionId: string; outcome: ConfirmOutcome }
+  | {
+      kind: "confirm";
+      interventionId: string;
+      outcome: ConfirmOutcome;
+      /**
+       * D-093: the channels **above level 1** that actually carried this check-in, as the
+       * shell observed them. `outcome` says what happened to the notification, which is
+       * all the reducer can know; `overlay` and `sound` are attempted by the shell after
+       * the decision and only the shell can say whether they ran.
+       *
+       * It is a list and not a fourth `ConfirmOutcome`, and not a full `channels` array
+       * either. The reasoning is in `interventionRecord`.
+       */
+      extraVia?: readonly DeliveryChannel[];
+    }
   /** Reconciliation (§4, §5.1.1). */
   | StartupInput;
 
@@ -252,6 +267,33 @@ export type Effect =
    * The aggregate-tier record of a check-in (DATA_MODEL §2 `InterventionRecord`),
    * written once the delivery has settled. It carries no host and no title.
    */
+  /**
+   * The Strict overlay (OVERLAY_SPEC §2, FR-I6, D-093), emitted with `DeliverAlert` for a
+   * level-3 decision and never on its own.
+   *
+   * **It is an effect and not a reaction to the state** because showing the overlay is a
+   * *delivery*, and this day's whole argument is that a delivery's outcome has to reach
+   * the `InterventionRecord`. Driven from a state-change observer, as the first wiring
+   * did, the overlay runs after `confirm` has already written the record, so
+   * `deliveredVia` could only ever claim `"overlay"` on the strength of the decided level
+   * — which is precisely the untruth D-077 removed.
+   *
+   * The shell resolves the countdown and the copy itself: a level and a tab is everything
+   * core can honestly say about it, and the message bank is the shell's (ADR-0007).
+   */
+  | {
+      type: "ShowOverlay";
+      interventionId: string;
+      tabId: number;
+      /**
+       * The session's task label, so the shell can render the overlay's title without a
+       * storage read inside an effect (`DeliverAlert` carries it the same way). Whether it
+       * is *shown* is still the shell's call: `prefs.overlay.showTaskLabel` decides, and
+       * the generic title is the default, because anything rendered into a page's DOM is
+       * readable by the site (OVERLAY_SPEC §1.3).
+       */
+      taskLabel: string;
+    }
   | { type: "RecordIntervention"; record: InterventionRecord }
   /**
    * A notice for the next snapshot (API_CONTRACTS §6). The engine holds the notice list

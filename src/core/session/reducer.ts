@@ -12,7 +12,7 @@
  */
 import { type MessageKey, variantCount } from "../messages";
 import type { Observation } from "../observation/types";
-import { HOUR_MS } from "../policy";
+import { HOUR_MS, RUNG_CHANNELS } from "../policy";
 import type { AlertDecision } from "../policy";
 import { SEGMENT_CAP } from "../storage/limits";
 import { HOSTLESS_REASONS, LIMITS } from "../storage/validate";
@@ -240,19 +240,46 @@ const DELIVERED_VIA: Readonly<Record<DeliveryOutcome, readonly DeliveryChannel[]
   attempted: Object.freeze(["badge", "panel"] as const),
 });
 
-/** DATA_MODEL §2: no host, no title, and the channels that actually carried it. */
+/**
+ * D-093: the only channels a caller may add to the table above — the ones each rung of
+ * ADR-0009's ladder introduces **above** level 1.
+ *
+ * It is derived from `RUNG_CHANNELS` rather than written out, so the words the record uses
+ * and the words the policy asks the shell about are the same words, pinned once. Day 17
+ * widens this by adding `sound` to a rung, and nothing here changes.
+ *
+ * The filter is D-077's guard, kept: `badge`, `panel` and `notification` stay the
+ * reducer's own answer, decided from the outcome and nothing else. A shell that passed
+ * `"notification"` in `extraVia` could otherwise claim a channel Chrome had refused, which
+ * is the exact class of untruth the table was written to remove.
+ */
+const EXTRA_VIA_ALLOWED: readonly DeliveryChannel[] = Object.freeze([...RUNG_CHANNELS[2], ...RUNG_CHANNELS[3]]);
+
+/**
+ * DATA_MODEL §2: no host, no title, and the channels that actually carried it.
+ *
+ * `level` is the **decision** and `deliveredVia` is the **fact** (D-088). A level-3 record
+ * whose `deliveredVia` has no `"overlay"` is not a contradiction: it says the policy
+ * decided rung 3 and lists what carried it, and a reader can see exactly what was missing.
+ * What would be a lie is the reverse — claiming rung 3 while naming no channel for it —
+ * which is why `extraVia` comes from the shell's observation of the delivery and not from
+ * `pending.level`.
+ */
 function interventionRecord(
   st: ActiveState,
   pending: NonNullable<ActiveState["pending"]>,
   outcome: DeliveryOutcome,
+  extraVia: readonly DeliveryChannel[] = [],
 ): InterventionRecord {
+  const base = DELIVERED_VIA[outcome];
+  const extra = extraVia.filter((c) => EXTRA_VIA_ALLOWED.includes(c) && !base.includes(c));
   return {
     sessionId: st.session.id,
     id: pending.interventionId,
     episodeId: pending.episodeId,
     level: pending.level,
     createdAt: pending.createdAt,
-    deliveredVia: [...DELIVERED_VIA[outcome]],
+    deliveredVia: [...base, ...new Set(extra)],
   };
 }
 
@@ -316,6 +343,22 @@ function alertFor(st: ActiveState, ctx: Ctx): { state: ActiveState; effects: Eff
         generic: ctx.privateNotifications,
         ...copy,
       },
+      // D-093: level 3 is the notification **plus** the overlay, so the overlay is a second
+      // delivery effect and not a consequence of the state. It follows `DeliverAlert`
+      // rather than preceding it so the notification — which is fast and cannot be
+      // refused per page — is never waiting on two `executeScript` round trips. The one
+      // `confirm` for this intervention is queued by whichever of the two runs last; the
+      // effect runner owns that, because only it knows what the other effect did.
+      ...(decision.level === 3
+        ? [
+            {
+              type: "ShowOverlay" as const,
+              interventionId: decision.interventionId,
+              tabId: open.tabId,
+              taskLabel: st.session.taskLabel,
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -329,13 +372,19 @@ function alertFor(st: ActiveState, ctx: Ctx): { state: ActiveState; effects: Eff
  * D-069 cleared the `pending` at startup, and re-applying its outcome would count a
  * delivery whose state is long gone.
  */
-function confirm(st: ActiveState | null, interventionId: string, outcome: ConfirmOutcome, ctx: Ctx): ReduceResult {
+function confirm(
+  st: ActiveState | null,
+  interventionId: string,
+  outcome: ConfirmOutcome,
+  ctx: Ctx,
+  extraVia: readonly DeliveryChannel[] = [],
+): ReduceResult {
   if (st === null) return ok(null, []);
   const pending = st.pending;
   if (pending === undefined || pending.interventionId !== interventionId) return ok(st, []);
   const settled: ActiveState = { ...st, lastSeenAt: ctx.at };
   delete settled.pending;
-  const record: Effect = { type: "RecordIntervention", record: interventionRecord(st, pending, outcome) };
+  const record: Effect = { type: "RecordIntervention", record: interventionRecord(st, pending, outcome, extraVia) };
   if (outcome === "failed") {
     return ok(settled, [
       record,
@@ -1529,7 +1578,7 @@ export function reduceSession(state: ActiveState | null, input: SessionInput, co
     case "observation":
       return observation(state, input.obs, ctx);
     case "confirm":
-      return confirm(state, input.interventionId, input.outcome, ctx);
+      return confirm(state, input.interventionId, input.outcome, ctx, input.extraVia ?? []);
     case "startup":
       return startup(state, input, ctx);
   }

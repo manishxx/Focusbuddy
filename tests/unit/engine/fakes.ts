@@ -1,10 +1,11 @@
 // In-memory effect ports and a storage harness for the engine tests.
 import { createFakeClock, type FakeClock } from "../../../src/core/clock";
 import { decideAlert } from "../../../src/core/policy";
+import { DAY15_CHANNELS } from "../policy/helpers";
 import type { UiSnapshot } from "../../../src/core/session/snapshot";
 import type { SessionInput } from "../../../src/core/session/types";
 import { createEngine, type EngineOptions, type EngineReply, type EngineRepos } from "../../../src/shell/engine/engine";
-import type { AlarmSpec, EffectPorts, NotificationContent } from "../../../src/shell/engine/ports";
+import type { AlarmSpec, EffectPorts, NotificationContent, OverlayShowResult } from "../../../src/shell/engine/ports";
 import { memoryKv, type MemoryKv } from "../../../src/shell/storage/memoryKv";
 import { openStorage, type OpenStorageResult } from "../../../src/shell/storage/openStorage";
 import { freshFactory, keyRange } from "../storage/fixtures";
@@ -25,8 +26,31 @@ export type FakePorts = EffectPorts & {
   broken: boolean;
 };
 
-export function fakePorts(log: string[] = []): FakePorts {
+/**
+ * A fake overlay (D-093). `answer` is what the next `show()` returns; `shown` is every
+ * request it was given, so a test can assert the overlay was asked for **and** what with.
+ */
+export type FakeOverlay = {
+  show: NonNullable<EffectPorts["overlay"]>["show"];
+  shown: { interventionId: string; tabId: number; taskLabel: string }[];
+  answer: OverlayShowResult;
+};
+
+export function fakeOverlay(answer: OverlayShowResult = { ok: true }): FakeOverlay {
+  const o: FakeOverlay = {
+    answer,
+    shown: [],
+    show: (request) => {
+      o.shown.push(request);
+      return Promise.resolve(o.answer);
+    },
+  };
+  return o;
+}
+
+export function fakePorts(log: string[] = [], overlay?: EffectPorts["overlay"]): FakePorts {
   const ports: FakePorts = {
+    ...(overlay !== undefined && { overlay }),
     log,
     broken: false,
     alarms: {
@@ -122,10 +146,18 @@ export async function harness(
  */
 export const realPolicy: EngineOptions["decideAlert"] = (state, prefs, now, ctx) => decideAlert(state, prefs, now, ctx);
 
+/**
+ * The channels an engine under test can deliver, unless the test says otherwise
+ * (ADR-0009). Day 15's set, so every expectation written before Day 16 still describes
+ * the engine it was written against; a test about the overlay passes its own set.
+ */
+export const defaultChannels: EngineOptions["deliverableChannels"] = () => DAY15_CHANNELS;
+
 export function engineFor(h: Harness, ports: FakePorts, over: Partial<EngineOptions> = {}) {
   let n = 0;
   return createEngine({
     decideAlert: realPolicy,
+    deliverableChannels: defaultChannels,
     repos: h.repos,
     ports,
     clock: h.clock,

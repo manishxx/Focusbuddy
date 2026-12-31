@@ -2,7 +2,10 @@
  * Message router (API_CONTRACTS §1–§3). Every runtime message goes through:
  *   1. sender validation (§2): `sender.id === runtime.id` and `sender.url`, without
  *      query or hash, exactly `getURL(p)` for p ∈ {sidepanel, options, intervention}.
- *      Anything else → forbidden_sender. (The overlay sender class arrives on Day 09.)
+ *      Anything else → forbidden_sender. The **overlay** sender class (Day 16) is the one
+ *      exception: `sender.tab` present, `frameId === 0`, and a `documentId` that equals the
+ *      stored `overlay.pending.documentId`. It may send `overlay.response` and nothing else,
+ *      and an extension page may send everything **except** `overlay.response`.
  *   2. envelope validation (§1): exactly {v: 1, id, type, payload} (+ optional nonce),
  *      read from a plain-data snapshot; anything else → invalid_message.
  *   3. dispatch: session.* / break.* go to the engine; prefs.get and diag.get are
@@ -19,6 +22,7 @@ import { trySnapshot } from "../../core/storage/snapshot";
 import { isPlainObject } from "../../core/storage/validate";
 import type { Mode } from "../../core/types";
 import type { Engine } from "../engine/engine";
+import type { OverlayPending } from "../adapters/overlay";
 
 export const EXTENSION_PAGES = ["sidepanel.html", "options.html", "intervention.html"] as const;
 
@@ -92,6 +96,29 @@ export type RouterDeps = {
    * focused — a response is never refused because a tab could not be raised.
    */
   focusTab?: (tabId: number) => Promise<boolean>;
+  /**
+   * D-112: "this intervention has now been answered", forwarded to this module's own
+   * responder.
+   *
+   * It has to be here as well as on `sw.ts`'s responder because **there are two of them**:
+   * `createResponder` is one implementation and is *instantiated twice* — once in `sw.ts`
+   * for the notification buttons, once here for the panel and the intervention page. D-104
+   * put the hook on one instance and a comment claimed it covered all four surfaces, which
+   * was false of the two this router serves: the surface ADR-0011 names first was the one
+   * surface it did not reach. Absent means nothing is notified, as before.
+   */
+  onAnswered?: (interventionId: string) => Promise<void>;
+  /**
+   * The overlay side of §4.7. Absent (every build before Day 16, and any test that does not
+   * care) means `overlay.response` is refused as `forbidden_sender`, which is what it was
+   * before an overlay existed.
+   */
+  overlay?: {
+    /** Validates and consumes the nonce against `overlay.pending`; null = no match. */
+    takeResponse(nonce: string, sender: { tabId?: number; documentId?: string }): Promise<OverlayPending | null>;
+    /** Acts on and records the response the overlay sent. */
+    respond(pending: OverlayPending, payload: unknown): Promise<{ ok: true } | { ok: false; error: ErrorCode }>;
+  };
 };
 
 /** API_CONTRACTS §3: `data.deleteAll` takes exactly `{resetPreferences: boolean}`. */
@@ -115,6 +142,25 @@ const ENVELOPE_KEYS = [...ENVELOPE_REQUIRED, "nonce"];
 
 const isSessionCommand = (t: string): t is SessionCommandType => SESSION_COMMAND_TYPES.some((c) => c === t);
 
+/**
+ * §2: the `overlay` sender class, as far as the sender object can tell. The `documentId`
+ * is compared against the stored `overlay.pending` by the adapter, which also consumes the
+ * nonce — one place owns "is this the overlay we injected", because two would drift.
+ */
+export function isOverlaySender(sender: SenderInfo, runtimeId: string): boolean {
+  if (typeof sender.id !== "string" || sender.id !== runtimeId) return false;
+  if (sender.tab === undefined || sender.tab === null) return false;
+  if (sender.frameId !== 0) return false;
+  return typeof sender.documentId === "string" && sender.documentId !== "";
+}
+
+/** The tab id on a sender, when it has one. Read without a cast: it is untrusted data. */
+export function senderTabId(sender: SenderInfo): number | undefined {
+  const tab: unknown = sender.tab;
+  if (!isPlainObject(tab)) return undefined;
+  return typeof tab.id === "number" ? tab.id : undefined;
+}
+
 /** §2: an extension page of this extension, by exact URL. */
 export function isExtensionPageSender(sender: SenderInfo, runtimeId: string, getURL: (p: string) => string): boolean {
   if (typeof sender.id !== "string" || sender.id !== runtimeId) return false;
@@ -123,7 +169,7 @@ export function isExtensionPageSender(sender: SenderInfo, runtimeId: string, get
   return EXTENSION_PAGES.some((p) => bare === getURL(p));
 }
 
-type Envelope = { id: string; type: string; payload: unknown };
+type Envelope = { id: string; type: string; payload: unknown; nonce?: string };
 
 function parseEnvelope(message: unknown): { ok: true; value: Envelope } | { ok: false; id: string } {
   const snap = trySnapshot(message);
@@ -135,7 +181,10 @@ function parseEnvelope(message: unknown): { ok: true; value: Envelope } | { ok: 
   if (ENVELOPE_REQUIRED.some((k) => !Object.hasOwn(m, k) || m[k] === undefined)) return { ok: false, id };
   if (m.v !== 1 || id === "" || typeof m.type !== "string" || !TYPE.test(m.type)) return { ok: false, id };
   if (m.nonce !== undefined && (typeof m.nonce !== "string" || m.nonce.length > 128)) return { ok: false, id };
-  return { ok: true, value: { id, type: m.type, payload: m.payload } };
+  return {
+    ok: true,
+    value: { id, type: m.type, payload: m.payload, ...(m.nonce !== undefined && { nonce: m.nonce }) },
+  };
 }
 
 const isEmptyObject = (v: unknown): boolean => isPlainObject(v) && Object.keys(v).length === 0;
@@ -163,10 +212,15 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
   /** null when storage couldn't be opened (D-023: the reply is storage_error). */
   const engineOrNull = (): Promise<Engine | null> => deps.engine().catch(() => null);
 
-  /** `intervention.respond`, shared with the notification buttons (src/shell/messaging/respond.ts). */
+  /**
+   * `intervention.respond`, the **same implementation** as the notification buttons use
+   * (src/shell/messaging/respond.ts) but a **separate instance**. Every dependency that
+   * carries behaviour has to be passed to both; D-112 is what it costs to forget one.
+   */
   const responder: Responder = createResponder({
     engine: engineOrNull,
     ...(deps.focusTab !== undefined && { focusTab: deps.focusTab }),
+    ...(deps.onAnswered !== undefined && { onAnswered: deps.onAnswered }),
     now: deps.now ?? (() => Date.now()),
   });
 
@@ -256,6 +310,25 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
       const entries = await engine.run((repos) => repos.diag.list());
       return { id, ok: true, data: { entries } };
     }
+    if (type === "prefs.update") {
+      // FR-H1: a validated merge of top-level fields, replying with the effective prefs
+      // (API_CONTRACTS §3). Day 16 needs it because the options page is the only place
+      // `prefs.overlay` can be set — `permissions.request` needs the page's gesture.
+      const snap = trySnapshot(payload);
+      if (!snap.ok || !isPlainObject(snap.value)) return err(id, "invalid_message");
+      const body = snap.value;
+      const keys = Object.keys(body);
+      if (keys.length !== 1 || keys[0] !== "patch") return err(id, "invalid_message");
+      const engine = await engineOrNull();
+      if (engine === null) return err(id, "storage_error");
+      // Serialised like every other job, and through the engine's own repositories, so a
+      // prefs write still invalidates the observe-context cache (m7).
+      const out = await engine.run((repos) => repos.prefs.update(body.patch));
+      // A patch the validator refuses is a value out of range, not a malformed message:
+      // the field is there, the value is not one of ours (D-026).
+      if (!out.ok) return err(id, "invalid_argument");
+      return { id, ok: true, ...(out.prefs !== undefined && { data: { prefs: out.prefs } }) };
+    }
     if (type === "data.deleteAll" && deps.deleteAll !== undefined) {
       const parsed = parseDeleteAllPayload(payload);
       if (!parsed.ok) return err(id, "invalid_message");
@@ -275,17 +348,53 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
     return err(id, "unknown_type");
   }
 
+  /**
+   * §4.7: the overlay's answer. The nonce is single-use and bound to `tabId` +
+   * `documentId`, so a stale nonce, a response from the wrong document and a replay all
+   * land in the same place — `forbidden_sender`, never a silent drop (OVERLAY_SPEC §8.3).
+   *
+   * The payload's `interventionId` has to be the one the nonce was minted for. Without
+   * that check a valid nonce would be a licence to answer **any** intervention, which is a
+   * larger hole than the one the nonce closes.
+   */
+  async function overlayResponse(env: Envelope, sender: SenderInfo): Promise<Reply> {
+    const overlay = deps.overlay;
+    if (overlay === undefined || env.nonce === undefined) return err(env.id, "forbidden_sender");
+    const tabId = senderTabId(sender);
+    const pending = await overlay.takeResponse(env.nonce, {
+      ...(tabId !== undefined && { tabId }),
+      ...(sender.documentId !== undefined && { documentId: sender.documentId }),
+    });
+    if (pending === null) return err(env.id, "forbidden_sender");
+    const snap = trySnapshot(env.payload);
+    if (!snap.ok || !isPlainObject(snap.value)) return err(env.id, "invalid_message");
+    if (snap.value.interventionId !== pending.interventionId) return err(env.id, "forbidden_sender");
+    const out = await overlay.respond(pending, snap.value);
+    return out.ok ? { id: env.id, ok: true } : err(env.id, out.error);
+  }
+
   return {
     async handle(message, sender) {
-      if (!isExtensionPageSender(sender, deps.runtimeId, deps.getURL)) {
+      const page = isExtensionPageSender(sender, deps.runtimeId, deps.getURL);
+      const overlay = isOverlaySender(sender, deps.runtimeId);
+      if (!page && !overlay) {
         const snap = trySnapshot(message);
         const raw = snap.ok && isPlainObject(snap.value) ? snap.value.id : undefined;
         return err(typeof raw === "string" && ID.test(raw) ? raw : "", "forbidden_sender");
       }
       const env = parseEnvelope(message);
       if (!env.ok) return err(env.id, "invalid_message");
-      // §2: extension pages may send everything except overlay.response.
-      if (env.value.type === "overlay.response") return err(env.value.id, "forbidden_sender");
+      // §2: extension pages may send everything except overlay.response, and the overlay
+      // may send overlay.response and nothing else.
+      if (env.value.type === "overlay.response") {
+        if (!overlay) return err(env.value.id, "forbidden_sender");
+        try {
+          return await overlayResponse(env.value, sender);
+        } catch {
+          return err(env.value.id, "internal");
+        }
+      }
+      if (!page) return err(env.value.id, "forbidden_sender");
       try {
         return await dispatch(env.value);
       } catch {

@@ -28,27 +28,52 @@ import {
   type ErrorCode,
   type Notice,
   type ReduceResult,
+  type SessionCommand,
   type SessionInput,
 } from "../../core/session";
 import type { Clock } from "../../core/clock";
-import { DELIVERABLE_LEVEL_TODAY, ladderCapped, type AlertDecision, type AlertContext } from "../../core/policy";
-import type { ActiveState, InterventionLevel, InterventionRecord, Preferences } from "../../core/types";
+import {
+  HOUR_MS,
+  MAX_REPEATS_PER_EPISODE,
+  RUNG_CHANNELS,
+  decidedLevel,
+  ladderCapped,
+  type AlertContext,
+  type AlertDecision,
+  type DeliverableChannels,
+} from "../../core/policy";
+import { parseMute } from "../../core/session/draft";
+import { LIMITS } from "../../core/storage/validate";
+import type {
+  ActiveState,
+  DeliveryChannel,
+  InterventionLevel,
+  InterventionRecord,
+  Preferences,
+} from "../../core/types";
 import { errorCode } from "../storage/idb";
+import type { OverlayRefusal } from "../adapters/overlay";
 import type { DiagRepo, PrefsRepo } from "../storage/kvRepos";
 import { STORAGE_DELETED } from "../storage/kvLock";
 import type { StorageRepos } from "../storage/openStorage";
 import { alertContent } from "./alerts";
 import { createClassifier } from "./classifier";
+import { recordDismissal } from "./dismissal";
 import { text } from "./format";
 import { showRecovery } from "./recovery";
 import type { EffectPorts, SignalsPort } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
 
 const SNAPSHOT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** D-105's default: nothing is undetermined, so every absent channel is a real gap. */
+const EMPTY_CHANNELS: DeliverableChannels = new Set<DeliveryChannel>();
 /** Badge text colour (UX_GUIDELINES §2.1: white on every fill). */
 export const BADGE_TEXT_COLOR = "#ffffff";
 
-export type EngineRepos = Pick<StorageRepos, "active" | "prefs" | "diag" | "sessions" | "segments" | "interventions">;
+export type EngineRepos = Pick<
+  StorageRepos,
+  "active" | "prefs" | "diag" | "sessions" | "segments" | "interventions" | "quiet"
+>;
 
 export type EngineReply =
   | { ok: true; data?: Readonly<Record<string, unknown>> }
@@ -102,29 +127,68 @@ export type EngineOptions = {
    */
   decideAlert: (state: ActiveState, prefs: Preferences, now: number, ctx: AlertContext) => AlertDecision;
   /**
-   * The highest rung of the ladder this build can actually deliver (ALERT_SPEC §3).
-   * Defaults to `DELIVERABLE_LEVEL_TODAY` — level 1, a notification. Day 16 (overlay)
-   * and Day 17 (sound) raise it here, and nowhere else.
+   * The channels this shell can deliver a check-in through, **asked afresh for every
+   * decision** (ALERT_SPEC §3, ADR-0009). It is a function and not a set on purpose: the
+   * overlay's availability is a property of *this intervention*, not of the build or of
+   * the session. The user can switch the overlay off or revoke a host permission between
+   * two check-ins, and the drifted tab may be one no content script can run in, so a set
+   * captured once at `createEngine` would be a cached answer to a question whose answer
+   * changes. The engine calls it per decision and never stores what it returns.
+   *
+   * It is synchronous because the reducer's `decideAlert` port is: a classification and a
+   * decision both happen inside one synchronous reduction. Whatever the shell needs to
+   * answer it — the preference, the permission snapshot — it must already hold.
+   *
+   * **Required**, replacing D-073's optional `maxAlertLevel`, for D-073's own reason made
+   * sharper. The old option could default to `DELIVERABLE_LEVEL_TODAY` because the honest
+   * answer and the default were the same value. From Day 16 they are not: the only set a
+   * default could name is the unconditional one, which omits the overlay this build has,
+   * so a call site that forgot this option would silently stop delivering a channel that
+   * exists and is tested — the D-072 fault ADR-0009 rejects by name. A stale call site
+   * must fail to compile instead.
    */
-  maxAlertLevel?: InterventionLevel;
+  deliverableChannels: () => DeliverableChannels;
+  /**
+   * D-105 (B-022): the channels whose availability is **not yet determined** — asked, like
+   * `deliverableChannels`, afresh at the moment the question is put.
+   *
+   * Absence from `deliverableChannels()` answers one question: "can this shell deliver that
+   * channel for this intervention, right now?" At `session.start` the honest answer for the
+   * overlay is neither yes nor no. Its availability is per page, the page comes from the
+   * observation pipeline, and that pipeline is gated on an ACTIVE session — so at the
+   * instant the session starts there is no observation and there cannot be one. Reporting
+   * the overlay as *not deliverable* there is a false internal fact, and the session-start
+   * ladder notice is built out of exactly that fact: it told a Strict user their rung 3 was
+   * missing when nothing had yet been asked about it.
+   *
+   * So this set names what is merely unknown, and the ladder notice does not count an
+   * unknown channel as a gap. It does **not** feed `deliverableChannels()` or any decision:
+   * an undetermined channel is still not delivered, because a decision has to be made now
+   * and a delivery has to name a page. It is only ever subtracted from what the user is
+   * *told is missing*, which is the one place the difference between "no" and "not yet
+   * asked" changes whether a sentence is true.
+   *
+   * Optional, defaulting to "everything absent is genuinely absent", which is what every
+   * caller meant before this existed and is the conservative reading: a build that forgets
+   * it over-reports a gap rather than hiding one.
+   */
+  undeterminedChannels?: () => DeliverableChannels;
 };
 
 export interface Engine {
   /** Queues one input; resolves with the reply once it has been processed. */
   enqueue(input: SessionInput): Promise<EngineReply>;
   /**
-   * The check-in this worker last attempted, for the notification buttons: a click
-   * gives a notification id and a button index and nothing else, and the notification
-   * id is per session (`fb.alert.<sessionId>`), so the intervention it belongs to is
-   * read from here. `undefined` when this worker has delivered none.
-   */
-  currentCheckIn(): { interventionId: string; level: InterventionLevel } | undefined;
-  /**
    * The check-in a clicked check-in notification stands for, read from **storage**
-   * (D-079). `currentCheckIn()` above answers the same question from memory and is
-   * therefore unanswerable after the worker that delivered it has died — which is the
-   * whole defect: a notification still on the user's screen, with a button they are
-   * pressing now, did nothing at all.
+   * (D-079). A click gives a notification id and a button index and nothing else, and
+   * the notification id is per session (`fb.alert.<sessionId>`), so the intervention it
+   * belongs to has to be looked up — and it is looked up from storage, not from this
+   * worker's memory, because a service worker dies while its notification stays on
+   * screen. Answering from memory is unanswerable in exactly that case, which is the
+   * whole defect D-079 fixed: a notification still on the user's screen, with a button
+   * they are pressing now, did nothing at all. The memory-backed accessor that used to
+   * sit here was removed by D-083, so that there is one way to ask this question and it
+   * is the one that still works after a restart.
    *
    * `null` when this notification cannot be answered: no readable session, a
    * notification left over from a **different** session, or no check-in on record. The
@@ -139,31 +203,6 @@ export interface Engine {
 }
 
 const isDeleted = (error: unknown): boolean => errorCode(error, "") === STORAGE_DELETED;
-
-/**
- * The check-in a published snapshot was carrying, so a restarted worker can still name
- * the one the panel is showing. Validated like every other stored value: a wrong shape
- * is a bug, and a bug must not become a response that names the wrong intervention.
- */
-function readCheckIn(raw: unknown): { interventionId: string; episodeId: string; level: InterventionLevel } | null {
-  if (typeof raw !== "object" || raw === null || !("session" in raw)) return null;
-  const session: unknown = raw.session;
-  if (typeof session !== "object" || session === null) return null;
-  if (!("checkIn" in session) || !("id" in session)) return null;
-  const checkIn: unknown = session.checkIn;
-  if (typeof checkIn !== "object" || checkIn === null) return null;
-  if (!("interventionId" in checkIn) || !("level" in checkIn)) return null;
-  const id: unknown = checkIn.interventionId;
-  const level: unknown = checkIn.level;
-  if (typeof id !== "string" || !SNAPSHOT_ID.test(id)) return null;
-  if (level !== 1 && level !== 2 && level !== 3) return null;
-  // The snapshot does not carry the episode id (it is not the panel's business), so the
-  // episode is unknown until the next delivery. An unknown episode must not resurrect a
-  // check-in from a drift that has since closed, so it is left as the empty string, which
-  // matches no episode id: the panel's action set loses its id after a restart, and
-  // never points at the wrong intervention. See the D15-B2 report.
-  return { interventionId: id, episodeId: "", level };
-}
 
 /**
  * D-079: the check-in a clicked `fb.alert.<sessionId>` notification stands for.
@@ -239,7 +278,6 @@ export function createEngine(options: EngineOptions): Engine {
       },
     });
   const notices: Notice[] = (options.notices ?? []).map((n) => ({ code: n.code, at: n.at }));
-  const maxAlertLevel = options.maxAlertLevel ?? DELIVERABLE_LEVEL_TODAY;
   let lastSummaryId: string | undefined;
   /**
    * The check-in the shell last attempted, so the panel can answer one (snapshot
@@ -301,8 +339,6 @@ export function createEngine(options: EngineOptions): Engine {
         const id: unknown = raw.lastSummaryId;
         if (typeof id === "string" && SNAPSHOT_ID.test(id)) lastSummaryId = id;
       }
-      const seeded = readCheckIn(raw);
-      if (seeded !== null) lastIntervention = seeded;
     } catch {
       // Nothing to seed.
     }
@@ -350,6 +386,7 @@ export function createEngine(options: EngineOptions): Engine {
     state: ActiveState | null,
     codes: string[],
     privateNotifications: boolean,
+    pass: Pass,
   ): Promise<void> {
     switch (fx.type) {
       case "ScheduleAlarm":
@@ -398,9 +435,63 @@ export function createEngine(options: EngineOptions): Engine {
       }
       case "DeliverAlert": {
         lastIntervention = { interventionId: fx.interventionId, episodeId: fx.episodeId, level: fx.level };
+        // D-087: the clamp's own raise site, and the one ALERT_SPEC §3 has described since
+        // Day 15 while nothing implemented it. The decided level was above what the shell
+        // could deliver, so this check-in did not escalate and the user is told why.
+        //
+        // **Why here and not in the reducer.** `clampedFrom` reaches the shell on this
+        // effect and nowhere else, and the comment on `Effect.DeliverAlert` has always
+        // said the shell is what turns it into this notice, because the shell is what
+        // knows which channels exist (D-067). The reducer would have to be told.
+        //
+        // **Why before Chrome is asked.** `pending` is persisted before any effect runs,
+        // so by the time this line executes the clamped decision is durable; whether the
+        // notification is then shown is a different fact, and the `failed` path has its
+        // own notice (`notifications_unavailable`). A clamp that Chrome refused is still a
+        // clamp, and the message is about the ladder rather than about this one check-in.
+        //
+        // **Once per session, not once per clamped level.** `addNotice` is keyed by code
+        // and is a no-op when the code is already there, so the two raise sites coalesce
+        // and the earlier `at` — the session-start one, which the user can still act on by
+        // changing mode — is the one that stands. Per-level raises would need distinct
+        // codes in `snapshot.ts`, `messages.json` and the panel, to say the same sentence
+        // twice: the notice is about a ladder that cannot reach its rungs, not about a
+        // rung. A Strict episode can clamp at most twice in any case.
+        //
+        // **D-101: and only while nothing has been said about this ladder yet.** On a build
+        // whose set is missing both channels, the session-start site has already raised the
+        // sentence this user can act on (`overlay_disabled`, D-098) by the time any clamp
+        // runs — that block runs ahead of the effects in the same input. The rung-2 clamp
+        // then sees a rung missing the sound alone, where the overlay is not the gap, and
+        // its sentence is true but names a channel that does not exist in this version: a
+        // second notice about one ladder, which the user can do nothing about, spending the
+        // attention this product exists to protect.
+        //
+        // The guard is deliberately about **whether the ladder has been spoken for**, not
+        // about which string won. Day 17 adds the sound and the actionable gap moves; the
+        // rule keeps working, because `LADDER_NOTICE_CODES` is exhaustive over what
+        // `ladderNotice` can say and not a list of today's two codes.
+        //
+        // What this must not do, and does not: on Day 16's set the overlay is deliverable,
+        // the top rung is reachable, `ladderCapped` is false and no session-start notice
+        // exists — so nothing is standing, and the rung-2 clamp still says why that
+        // check-in did not escalate. That path is the whole reason this raise site exists
+        // (D-087).
+        if (fx.clampedFrom !== undefined && !ladderAlreadySpoken()) {
+          // D-094: which channel was clamped away decides which sentence is true.
+          tellAboutLadder(
+            missingFor(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
+            codes,
+            clock.now(),
+            pass.overlayEnabled,
+          );
+        }
         // ALERT_SPEC §4.4 / D-080: durable **before** Chrome is asked, so a worker that
         // dies in the window between the two leaves a survivor that says so.
         await stampAttempt(state, fx.interventionId, codes);
+        // Parked as `failed` **before** Chrome is asked, so that a throw anywhere in this
+        // case leaves the conservative answer on the record: nobody can say it was shown.
+        pass.notificationOutcome.set(fx.interventionId, "failed");
         let outcome: "shown" | "failed" = "shown";
         try {
           await ports.notifications.create(notificationIds(fx.sessionId).alert, alertContent(fx));
@@ -411,11 +502,90 @@ export function createEngine(options: EngineOptions): Engine {
           outcome = "failed";
           codes.push("E_FX_ALERT_NOT_SHOWN");
         }
+        pass.notificationOutcome.set(fx.interventionId, outcome);
+        // D-093: when a `ShowOverlay` for this intervention is in the same pass, it queues
+        // the one `confirm` once it knows its own outcome. Confirming here as well would
+        // settle `pending` first and leave the overlay's result with nothing to settle.
+        if (pass.overlayExpected.has(fx.interventionId)) return;
         // §4.3: the outcome comes back as its own input, so the counters move only after
         // a delivery that really happened. Queued and never awaited: effects run
         // **inside** the serial queue, and awaiting a job queued behind this one would
         // wedge the queue for the life of the worker (D-062).
         void settle({ kind: "confirm", interventionId: fx.interventionId, outcome });
+        return;
+      }
+      case "ShowOverlay": {
+        // The notification has already been attempted in this pass; `failed` is the answer
+        // when it was not, and also when `DeliverAlert` never ran at all.
+        const outcome = pass.notificationOutcome.get(fx.interventionId) ?? "failed";
+        const port = ports.overlay;
+        let shown = false;
+        /** H2: the one refusal that is an outcome of the user's rather than a missing channel. */
+        let navigatedAway = false;
+        if (port === undefined) {
+          // No overlay port is not a refusal: it is a build that has no overlay. It
+          // delivers its notification and records exactly that, with no notice — there is
+          // nothing to tell a user about a channel this build never had (D-088).
+          codes.push("E_OVERLAY_NO_PORT");
+        } else {
+          const out = await port.show({
+            interventionId: fx.interventionId,
+            tabId: fx.tabId,
+            taskLabel: fx.taskLabel,
+          });
+          if (out.ok) shown = true;
+          else {
+            // D-094: the two codes the panel has rendered since Day 13 and nothing has ever
+            // raised. A refusal the adapter can name is the only moment the product knows
+            // *why* the overlay did not appear, which is why the switch is here and not
+            // where `ladderCapped` is consulted — at that point no attempt has been made.
+            const code = OVERLAY_REFUSAL_NOTICE[out.refusal];
+            if (code !== undefined) addNotice(code, clock.now());
+            codes.push(OVERLAY_REFUSAL_DIAG[out.refusal]);
+            navigatedAway = out.refusal === "dismissed";
+          }
+        }
+        // One `confirm`, carrying both facts: what happened to the notification, and
+        // whether the overlay really ran. `deliveredVia` is a fact again (D-088/D-093).
+        const settled = settle({
+          kind: "confirm",
+          interventionId: fx.interventionId,
+          outcome,
+          ...(shown && { extraVia: ["overlay" as const] }),
+        });
+        /**
+         * H2: **the navigation race records its outcome.**
+         *
+         * `dismissed` is the adapter's reading of a document that went away between the two
+         * injection calls: `inject.ts` targets `documentIds`, so call 2 finds nothing to
+         * configure and the nonce is forgotten. OVERLAY_SPEC §8.5 and API_CONTRACTS §4
+         * item 8 both say that intervention **becomes `dismissed`** — and until now nothing
+         * wrote it. `tabs.onUpdated` → `overlayTabGone` catches the same navigation only if
+         * it lands in a narrow window, so the recorded outcome was nondeterministic, which
+         * is worse than either answer consistently.
+         *
+         * **Why after `settled`.** The `InterventionRecord` this is about does not exist
+         * yet: `confirm` emits the `RecordIntervention` that creates it, and `confirm` is
+         * the input queued on the line above. Recording before it would find no record and
+         * write nothing — the silent no-op this fix exists to remove. `settle` resolves once
+         * that input has been processed, so the record is there; then `serial` queues this
+         * write like any other job, behind anything else already waiting.
+         *
+         * **Why it cannot record twice.** `recordDismissal` refuses a record that already
+         * carries a response, so whichever of this and `overlayTabGone` arrives second
+         * writes nothing — and `overlayTabGone` usually finds nothing to begin with, because
+         * the adapter forgot the nonce when call 2 failed. Never awaited: effects run inside
+         * the serial queue, and awaiting a job queued behind this one would wedge it (D-062).
+         *
+         * The other four refusals record nothing. `permission_missing`, `unavailable_page`,
+         * `not_hardened` and `failed` are all "the channel was not there", and the user
+         * dismissed nothing in any of them; they have their notices and their diag codes.
+         */
+        if (navigatedAway) {
+          void settled
+            .then(() => serial(() => recordDismissal(repos, fx.interventionId, clock.now())))
+            .catch(() => undefined);
+        }
         return;
       }
       case "RecordIntervention": {
@@ -463,6 +633,133 @@ export function createEngine(options: EngineOptions): Engine {
     }
   }
 
+  /**
+   * D-094: refusal → the notice the panel renders, for the two refusals that name a
+   * **channel the user could have had**.
+   *
+   * The other three get no notice, deliberately:
+   *  - `not_hardened` is the product's own start-up race, not a fact about the user's
+   *    browser, and there is no code for it. One check-in loses its overlay and the next
+   *    has it. A diag code is the right surface for that; the panel is not.
+   *  - `failed` is a transient `executeScript` error with nothing actionable in it.
+   *  - `dismissed` means the document went away between the two injection calls, which is
+   *    the adapter's own reading: nothing was unavailable, the page simply left.
+   */
+  const OVERLAY_REFUSAL_NOTICE: Readonly<Partial<Record<OverlayRefusal, Notice["code"]>>> = {
+    permission_missing: "overlay_permission_missing",
+    unavailable_page: "overlay_unavailable_page",
+  };
+
+  /** Codes only, never a host or a URL (SECURITY T17). */
+  const OVERLAY_REFUSAL_DIAG: Readonly<Record<OverlayRefusal, string>> = {
+    permission_missing: "E_OVERLAY_NO_PERMISSION",
+    unavailable_page: "E_OVERLAY_PAGE",
+    not_hardened: "E_OVERLAY_NOT_HARDENED",
+    failed: "E_OVERLAY_FAILED",
+    dismissed: "E_OVERLAY_DISMISSED",
+  };
+
+  /**
+   * The sentences that are about the **ladder** rather than about one check-in or one page.
+   * `ladderNotice` returns one of these or nothing, and D-101's rule is written over this
+   * type rather than over either string.
+   */
+  type LadderNoticeCode = "overlay_disabled" | "alert_channel_unavailable";
+
+  /**
+   * D-094: which notice a ladder that cannot reach a rung earns — and the one case where
+   * the honest answer is *none*.
+   *
+   * Both sentences can be true at once. D-094 settled that the notice is **one sentence
+   * about the whole ladder**, not one per rung, so when more than one is true this function
+   * has to choose — and the order below *is* that choice.
+   *
+   * ### Why the overlay is asked about first (D-098)
+   * **The sentence the user gets is the one they can act on.** `overlay_disabled` names
+   * something they can change: full-page reminders are off, and turning them on restores the
+   * rung. `alert_channel_unavailable` names a channel that does not exist in this version at
+   * all ("Check-in sounds aren't in this version yet") — true, and nothing they can do
+   * anything about. So the actionable sentence wins, and the sound's is what remains when
+   * the overlay is not the actionable gap.
+   *
+   * The other order was not a close call that went the other way; it was unreachable.
+   * `sound` is in no channel set any shipped build can produce — `BASE_CHANNELS` is
+   * `{badge, panel, notification}` and `overlay` is the only channel ever added — so every
+   * `missing` that reaches here, on every path, contains `"sound"`. Testing it first meant
+   * `overlay_disabled` could never be returned in a real build, D-096 was inert, and the one
+   * user whose overlay was refused was told about a channel they had not asked about.
+   *
+   * ### What each branch still means
+   * `alert_channel_unavailable`'s copy names the **sound**, so it may only be raised when
+   * the sound is one of the missing channels — it is never a general-purpose "something is
+   * missing" sentence.
+   *
+   * When the overlay is missing and `prefs.overlay.enabled` is **true**, "turned off" is
+   * false and the real cause is a missing host permission or a page that cannot host one —
+   * which genuinely cannot be named before a `ShowOverlay` has been attempted, because it
+   * varies per page. That case falls through to the sound's sentence when the sound is
+   * missing too, and otherwise to a diag code; the refusal path above names the cause
+   * exactly once a level-3 check-in is really tried.
+   *
+   * The implementer stopped here and reported the gap rather than guessing, which was
+   * right: its brief gave it neither the bank nor `NoticeCode`. The missing piece was not a
+   * guess but a boolean already in scope (D-096).
+   */
+  function ladderNotice(missing: readonly DeliveryChannel[], overlayEnabled: boolean): LadderNoticeCode | undefined {
+    if (missing.includes("overlay") && !overlayEnabled) return "overlay_disabled";
+    if (missing.includes("sound")) return "alert_channel_unavailable";
+    return undefined;
+  }
+
+  /**
+   * D-101: **one ladder sentence per session**, and the way to ask whether it has been said.
+   *
+   * The registry is a `Record` over `LadderNoticeCode` rather than a list, so it is
+   * exhaustive by construction: the day `ladderNotice` learns a third sentence, its return
+   * type gains a member and this stops compiling until that member is here. A hand-kept
+   * list is the version of this that silently stops covering the newest code.
+   */
+  const LADDER_NOTICE_CODES: Readonly<Record<LadderNoticeCode, true>> = {
+    overlay_disabled: true,
+    alert_channel_unavailable: true,
+  };
+
+  /** Whether this session has already been told something about its ladder. */
+  const ladderAlreadySpoken = (): boolean => notices.some((n) => Object.hasOwn(LADDER_NOTICE_CODES, n.code));
+
+  /** The channels a rung names that this set cannot deliver. */
+  function missingFor(levels: readonly InterventionLevel[], channels: DeliverableChannels): DeliveryChannel[] {
+    return levels.flatMap((l) => RUNG_CHANNELS[l].filter((c) => !channels.has(c)));
+  }
+
+  /** The rungs a clamp gave up: everything above what was delivered, up to what was decided. */
+  function clampedRungs(level: InterventionLevel, clampedFrom: InterventionLevel): InterventionLevel[] {
+    const out: InterventionLevel[] = [];
+    for (const rung of [1, 2, 3] as const) {
+      if (rung > level && rung <= clampedFrom) out.push(rung);
+    }
+    return out;
+  }
+
+  /**
+   * Raises the ladder notice for `missing`, and pushes a diag code when there was nothing
+   * true to say. The code is the only trace of the gap `ladderNotice` describes, so it is
+   * recorded on both paths rather than only on the clamp.
+   */
+  function tellAboutLadder(
+    missing: readonly DeliveryChannel[],
+    codes: string[],
+    at: number,
+    overlayEnabled: boolean,
+  ): void {
+    const code = ladderNotice(missing, overlayEnabled);
+    if (code !== undefined) {
+      addNotice(code, at);
+      return;
+    }
+    if (missing.includes("overlay")) codes.push("E_OVERLAY_CHANNEL_ABSENT");
+  }
+
   const FX_CODES: Readonly<Record<Effect["type"], string>> = {
     ScheduleAlarm: "E_FX_ALARM_CREATE",
     ClearAlarm: "E_FX_ALARM_CLEAR",
@@ -474,6 +771,7 @@ export function createEngine(options: EngineOptions): Engine {
     BuildSummaryAndPurgeRaw: "E_FX_SUMMARY",
     ShowRecovery: "E_FX_RECOVERY",
     DeliverAlert: "E_FX_ALERT",
+    ShowOverlay: "E_FX_OVERLAY",
     RecordIntervention: "E_FX_INTERVENTION",
     RaiseNotice: "E_FX_NOTICE",
     AppendSegment: "E_FX_SEGMENT",
@@ -483,15 +781,41 @@ export function createEngine(options: EngineOptions): Engine {
     Diag: "E_FX_DIAG",
   };
 
+  /**
+   * D-093: one `pending` gets **one** `confirm`, and when a level-3 decision emits both
+   * `DeliverAlert` and `ShowOverlay` the two effects between them know one fact each.
+   *
+   * So the notification's outcome is parked here by `DeliverAlert` and read by
+   * `ShowOverlay`, which queues the single `confirm` carrying both. Without this the two
+   * effects would queue two confirms, the first would settle `pending`, the second would
+   * find nothing to settle, and the overlay's outcome would be dropped on the floor —
+   * which is the defect D-093 names, in its exact mechanism.
+   *
+   * It is scoped to one `runEffects` pass, which runs inside the engine's serial queue, so
+   * there is never a second pass interleaved with this one.
+   */
+  type Pass = {
+    notificationOutcome: Map<string, "shown" | "failed">;
+    overlayExpected: ReadonlySet<string>;
+    /** D-096: `prefs.overlay.enabled` — the one fact that tells "turned off" from "refused". */
+    overlayEnabled: boolean;
+  };
+
   async function runEffects(
     effects: readonly Effect[],
     state: ActiveState | null,
     privateNotifications = false,
+    overlayEnabled = false,
   ): Promise<void> {
     const codes: string[] = [];
+    const pass: Pass = {
+      notificationOutcome: new Map(),
+      overlayExpected: new Set(effects.flatMap((fx) => (fx.type === "ShowOverlay" ? [fx.interventionId] : []))),
+      overlayEnabled,
+    };
     for (const fx of effects) {
       try {
-        await runEffect(fx, state, codes, privateNotifications);
+        await runEffect(fx, state, codes, privateNotifications, pass);
       } catch (error) {
         if (!isDeleted(error)) codes.push(FX_CODES[fx.type]);
       }
@@ -568,6 +892,121 @@ export function createEngine(options: EngineOptions): Engine {
     return { ...input, startShown: shown };
   }
 
+  /**
+   * ADR-0010 / D-086: what a new session inherits from the hour before it.
+   *
+   * `session.start` builds `policy` from scratch, which used to clear the hourly cap and
+   * throw away a mute the user had set. Two values come back, by two different routes,
+   * because they are two different kinds of thing.
+   *
+   * **The hourly cap is derived, never stored.** Every delivery already leaves an
+   * `InterventionRecord` with a `createdAt`, so the count of the last hour needs no new
+   * field: the sessions that *ended* inside the hour are found through the `endedAt` index
+   * that already exists, their interventions are read by `sessionId`, and the ones whose
+   * `createdAt` falls inside the hour seed `deliveredAt`. No schema bump, no migration,
+   * and automatically right after a crash or a browser restart, because the source of
+   * truth is the same durable record the summary counts.
+   *
+   * **The mute is read, because nothing can reconstruct an intention.** Only a timed mute
+   * is ever on the key (see `rememberMute`), and it is kept only while it is still running.
+   *
+   * Failure here is not a failed start. A session that begins with an empty `deliveredAt`
+   * is the behaviour of every build before this one; refusing to start because a read of
+   * last hour's history failed would be a worse answer than starting slightly too
+   * generous, and FR-I7's hard ceiling still applies to this session's own deliveries.
+   */
+  async function carriedPolicy(next: ActiveState, now: number): Promise<ActiveState> {
+    const cut = now - HOUR_MS;
+    let deliveredAt: number[] = [];
+    try {
+      const sessions = repos.sessions;
+      const interventions = repos.interventions;
+      if (sessions !== null && interventions !== null) {
+        // Newest first by [endedAt, id]. An hour bounds this to the handful of sessions
+        // that can have ended inside it; the walk stops at the first one that is older.
+        const recent = await sessions.list();
+        const ids: string[] = [];
+        for (const r of recent) {
+          if (r.endedAt < cut) break;
+          ids.push(r.id);
+        }
+        const perSession = await Promise.all(ids.map((id) => interventions.listForSession(id)));
+        deliveredAt = perSession
+          .flat()
+          .map((r) => r.createdAt)
+          .filter((at) => at >= cut)
+          .sort((a, b) => a - b);
+        // The stored-data validator caps `deliveredAt` at 50 (DATA_MODEL §8.1), and a
+        // state over the cap is *refused*, which would turn a generous carry into a
+        // failed start. The hourly ceiling is 6, so reaching 50 means records written by
+        // a build with another cap; the newest are the ones the hour is about.
+        if (deliveredAt.length > LIMITS.deliveredAt) deliveredAt = deliveredAt.slice(-LIMITS.deliveredAt);
+      }
+    } catch (error) {
+      if (isDeleted(error)) throw error;
+      await appendDiag(repos.diag, ["E_CARRY_READ_FAILED"]);
+      deliveredAt = [];
+    }
+    let mutedUntil: number | null = null;
+    try {
+      mutedUntil = await repos.quiet.get();
+    } catch (error) {
+      if (isDeleted(error)) throw error;
+      await appendDiag(repos.diag, ["E_CARRY_READ_FAILED"]);
+    }
+    const last = deliveredAt.at(-1);
+    return {
+      ...next,
+      policy: {
+        ...next.policy,
+        deliveredAt,
+        ...(last !== undefined && { lastDeliveredAt: last }),
+        ...(mutedUntil !== null && mutedUntil > now && { mutedUntil }),
+      },
+    };
+  }
+
+  /**
+   * ADR-0010 / D-086: the mute is written when it is **set**, not when the session ends,
+   * so a worker that dies between the two loses nothing.
+   *
+   * **Only a timed mute carries.** The distinction has to be made here, at the write,
+   * because it does not exist anywhere in the state: `policy.mutedUntil` is one instant
+   * and, as `repinSessionMute` says in the reducer, "there is no field saying what it was
+   * pinned to". A "rest of this session" mute (`minutes: -1`) stores the session's end,
+   * and a timed mute stores `now + minutes`; told only those two numbers, nothing can say
+   * which is which. The **command** can: its `minutes` carries the user's intention, and
+   * the engine is the layer that sees the command. Guessing from the state instead — "is
+   * `mutedUntil` exactly the session end?" — is the heuristic `repinSessionMute` uses, and
+   * it is sound there only because its false positive *adds* quiet. Here the same guess
+   * would throw a timed mute away, which is the direction ALERT_SPEC §1.1 forbids.
+   *
+   * `parseMute` is the reducer's own parser, so the sign read here is the sign the reducer
+   * acted on; there is no second interpretation of the payload.
+   *
+   * - `minutes > 0` — a timed mute: store the instant the reducer settled on.
+   * - `minutes < 0` — pinned to this session: **remove** the key. Not "leave it alone":
+   *   the user has just replaced whatever mute they had, and a stale timed mute left
+   *   behind would come back in the next session as a decision they had overridden.
+   * - `minutes === 0` — unmute: remove the key, for the same reason.
+   *
+   * A failed write is not a failed command. The mute is already in effect for this
+   * session, in state that has been persisted; what is lost is only its survival of the
+   * session's end, and telling the user their mute failed would be false.
+   */
+  async function rememberMute(command: SessionCommand, next: ActiveState | null): Promise<void> {
+    const parsed = parseMute(command.payload);
+    if (!parsed.ok) return; // The reducer refused it too; nothing was muted.
+    try {
+      const mutedUntil = next?.policy.mutedUntil;
+      if (parsed.value.minutes > 0 && mutedUntil !== undefined) await repos.quiet.set(mutedUntil);
+      else await repos.quiet.clear();
+    } catch (error) {
+      if (isDeleted(error)) throw error;
+      await appendDiag(repos.diag, ["E_QUIET_WRITE_FAILED"]);
+    }
+  }
+
   async function step(state: ActiveState | null, hadRecord: boolean, raw: SessionInput): Promise<EngineReply> {
     const now = clock.now();
     const prefs = await readPrefs(repos.prefs);
@@ -588,9 +1027,12 @@ export function createEngine(options: EngineOptions): Engine {
         newId,
         classify,
         // ALERT_SPEC §2 with the amended signature: preferences, the instant and the
-        // context (an id source and the ceiling the shell can deliver) are bound here,
-        // so the reducer keeps a two-argument pure port.
-        decideAlert: (state, at) => options.decideAlert(state, prefs, at, { newId, maxLevel: maxAlertLevel }),
+        // context (an id source and the channels the shell can deliver) are bound here,
+        // so the reducer keeps a two-argument pure port. `deliverableChannels()` is called
+        // inside this closure, i.e. once per decision and not once per engine, because
+        // ADR-0009 makes the overlay's availability a per-intervention fact.
+        decideAlert: (state, at) =>
+          options.decideAlert(state, prefs, at, { newId, channels: options.deliverableChannels() }),
         ...(options.segmentCap !== undefined && { segmentCap: options.segmentCap }),
       });
     } catch {
@@ -600,22 +1042,64 @@ export function createEngine(options: EngineOptions): Engine {
     if (result.error !== undefined) {
       return { ok: false, error: result.error, ...(result.data !== undefined && { data: result.data }) };
     }
+    // ADR-0010: a session that has just been created inherits the hour before it. This
+    // runs **before** `persist`, so the carried values are in the record from the first
+    // write and in the snapshot the effects publish — a second write would be a window in
+    // which the cap was empty.
+    if (input.kind === "command" && input.command.type === "session.start" && result.state !== null) {
+      result = { ...result, state: await carriedPolicy(result.state, now) };
+    }
     const failed = await persist(state, hadRecord, result, now);
     if (failed !== null) return failed;
     // The gate follows the state, not the command: "on" only for an ACTIVE session
     // (OBSERVATION_SPEC §2.2), so null, ENDING, PAUSED and ON_BREAK all turn it off.
     notifyState(result.state);
-    // D-067, as corrected: the notice belongs to the **mode and the ceiling**, not to a
-    // clamp. A Strict session whose first (often only) alert is level 1 is never clamped
-    // — level 1 is what this build can deliver — so a clamp-triggered notice would never
-    // reach the one user §0 exists to protect. `ladderCapped` is true as soon as the
-    // session exists, before any check-in is decided, and `addNotice` is idempotent, so
-    // re-deciding it on every input costs nothing and survives a worker restart.
-    const live = result.state;
-    if (live !== null && live.session.state !== "ENDING" && ladderCapped(live.session.mode, maxAlertLevel)) {
-      addNotice("alert_channel_unavailable", now);
+    // D-067, as corrected: the notice belongs to the **mode and the channel set** as well
+    // as to a clamp. A Strict session whose first (often only) alert is level 1 is never
+    // clamped — level 1 is what this build can deliver — so a clamp-triggered notice alone
+    // would never reach the one user §0 exists to protect. `ladderCapped` is true as soon
+    // as the session exists, before any check-in is decided, and `addNotice` is idempotent,
+    // so re-deciding it on every input costs nothing and survives a worker restart.
+    //
+    // D-087: this is **one of two** raise sites now. It asks only whether the top rung is
+    // reachable, so from Day 16 it is false for a Strict session that will still clamp its
+    // level 2; the other site is in `DeliverAlert`, driven by `clampedFrom`.
+    // ADR-0010: and the mute the user has just set outlives this session. After `persist`,
+    // because the instant written here is the one that was just made durable in state.
+    if (input.kind === "command" && input.command.type === "mute.set") {
+      await rememberMute(input.command, result.state);
     }
-    await runEffects(result.effects, result.state, prefs.privateNotifications);
+    const live = result.state;
+    if (live !== null && live.session.state !== "ENDING") {
+      const channels = options.deliverableChannels();
+      if (ladderCapped(live.session.mode, channels)) {
+        // **The gate is the top rung; the sentence is about the whole ladder.** ADR-0009
+        // keeps `ladderCapped` asking only whether the top rung is reachable, which is what
+        // decides whether this user needs telling at all. What they are *told* then has to
+        // account for every rung the ladder cannot reach, because the notice is one
+        // sentence about the ladder and not about a rung: a Strict user on a build with
+        // neither channel is missing the sound as well as the overlay, and `ladderNotice`
+        // picks between the two by which sentence that user can act on (D-094, D-098, and
+        // D-067's own purpose — telling them before the first check-in rather than after it).
+        const top = decidedLevel(live.session.mode, MAX_REPEATS_PER_EPISODE);
+        const rungs = ([1, 2, 3] as const).filter((r) => r <= top);
+        const ladderCodes: string[] = [];
+        // D-105: a channel whose availability is not yet determined is not a channel this
+        // ladder is missing. This site is the one that runs before any page is in hand —
+        // `session.start` is the first input of the session and the observation pipeline
+        // only opens once the session is ACTIVE — so it is the site where "absent" and
+        // "not yet asked" come apart. Subtracted here and nowhere else: `ladderCapped`
+        // above still asks the deliverable set whether the top rung is reachable, which is
+        // the gate D-067 put there, and the clamp site in `DeliverAlert` is downstream of a
+        // real drift and therefore of a real observation, so its set has nothing unknown in
+        // it. The branch **order** inside `ladderNotice` is untouched (D-098, B-015).
+        const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
+        const missing = missingFor(rungs, channels).filter((c) => !unknown.has(c));
+        tellAboutLadder(missing, ladderCodes, now, prefs.overlay.enabled);
+        if (ladderCodes.length > 0) await appendDiag(repos.diag, ladderCodes);
+      }
+    }
+    await runEffects(result.effects, result.state, prefs.privateNotifications, prefs.overlay.enabled);
     return { ok: true, ...(result.data !== undefined && { data: result.data }) };
   }
 
@@ -663,10 +1147,6 @@ export function createEngine(options: EngineOptions): Engine {
           return { ok: false, error: "internal" } satisfies EngineReply;
         }
       }),
-    currentCheckIn: () =>
-      lastIntervention === undefined
-        ? undefined
-        : { interventionId: lastIntervention.interventionId, level: lastIntervention.level },
     checkInForNotification: (notificationId) => serial(() => resolveCheckIn(notificationId, repos)),
     run: (job) => serial(() => job(repos)),
   };

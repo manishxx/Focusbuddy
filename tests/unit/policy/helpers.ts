@@ -8,7 +8,8 @@
 import { expect } from "vitest";
 import { defaultPreferences } from "../../../src/core/storage/defaults";
 import { validateActiveState } from "../../../src/core/storage/validate";
-import type { ActiveState, Mode, Preferences } from "../../../src/core/types";
+import type { DeliverableChannels } from "../../../src/core/policy";
+import type { ActiveState, DeliveryChannel, Mode, Preferences } from "../../../src/core/types";
 
 /** A fixed instant, far from a day boundary in any time zone the tests care about. */
 export const T0 = 1_800_000_000_000;
@@ -116,3 +117,20 @@ export function atLocal(hh: number, mm = 0): number {
   expect(new Date(at).getHours()).toBe(hh);
   return at;
 }
+
+/** A deliverable-channel set, in the shape the shell hands the policy (ADR-0009). */
+export const chans = (...cs: readonly DeliveryChannel[]): DeliverableChannels => new Set(cs);
+
+/**
+ * The three named sets the tests argue about. They are *named* rather than written out at
+ * each call because the point of ADR-0009 is that the middle one is **not** a prefix of
+ * the ladder, and a literal `new Set([...])` at a call site does not say so.
+ */
+/** Day 15: badge, panel and the notification. A prefix of the ladder; level 1 is its top. */
+export const DAY15_CHANNELS = chans("badge", "panel", "notification");
+/** Day 16: the overlay lands before the sound, so levels 1 and 3 work and level 2 does not. */
+export const DAY16_CHANNELS = chans("badge", "panel", "notification", "overlay");
+/** Day 17 and after: the whole ladder. */
+export const ALL_CHANNELS = chans("badge", "panel", "notification", "sound", "overlay");
+/** Level 0 only: a shell that cannot even raise a notification. */
+export const LEVEL0_CHANNELS = chans("badge", "panel");
