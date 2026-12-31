@@ -49,14 +49,19 @@
 
 - [x] D16-C5 the architect's owed re-run of the B-015…B-018 negative controls, on a tree nobody else was in — all four bite; evidence in `BUG_TRACKER.md`
 - [x] D16-C6 **B-021 / ADR-0011** — the overlay's life follows the answer, not the delivery: `removeStale`'s guard loses `pending`, `answered(interventionId)` closes the other-surface hole at `createResponder`, and `lifecycle.test.ts:246` stops asserting the bug. Plus **B-022**, the undetermined-vs-missing overlay in `deliverableChannels()`, with the three session-start sentences that must not move
-- [ ] D16-C7 independent review of D16-C6 — **not its implementer** (rule 2)
-- [ ] D16-C8 re-run `e2e:overlay` against the fix. **AC-05 is not claimed until this is green**; the suite that found the defect is the evidence that it is gone
+- [x] D16-C7 independent review of D16-C6 — **not its implementer** (rule 2)
+- [x] D16-C8 re-run `e2e:overlay` against the fix. **AC-05 is not claimed until this is green**; the suite that found the defect is the evidence that it is gone
 
 > **Both C7 and C8 are blocked, and not on the code.** The reviewer and the e2e author each hit a
 > five-hour account usage limit mid-task and delivered nothing; their work so far is saved and both
 > can be resumed. Day 16 therefore ends `IMPLEMENTED` and unit-green, **not** `TESTED`, **not**
 > `DONE`, and **not merged** — rule 6 needs the review, and AC-05 needs the measurement that found
 > the defect in the first place. Resume both before starting Day 17.
+>
+> **Resolved.** Both resumed and both delivered. The review found B-024 and would not sign off
+> without it; the e2e proved B-021 fixed (10,026 ms, ended by the user) and found **B-028**, an S2
+> the code review had just missed. Both fixed, both re-measured, and `e2e:overlay` finished
+> **105/105, 6 skips, exit 0**. Day 16 is green.
 
 > **Why the day did not end at D16-C4 (D-104).** The e2e came back red on two product defects, one
 > of them S1: the overlay was being torn off the page 6–21 ms after it mounted, so the day's

@@ -208,33 +208,52 @@ test proves only that the observer was pointed somewhere.
 8. **ADR-0010**: a timed mute survives `session.start`, a `-1` session mute does not, and
    the hourly cap counts deliveries from a session that has already ended.
 
-### 8.11 What the run actually settled, 2026-12-30
+### 8.11 What the runs actually settled, 2026-12-30
 
-`tests/e2e/overlay.mjs` exists and ran three times in Chrome 159 (`npm run e2e:overlay`, kept
-out of `ci`). Final run: 73/75 checks, 5 named skips, 4 findings, **exit 1**. The two red
-checks are real product defects, not harness faults, and both reproduced in all three runs.
+`tests/e2e/overlay.mjs` (~1,700 lines) exists and ran five times in Chrome 159.0.8154.113
+(`npm run e2e:overlay`, kept out of `ci`). Runs 1–3 were against the overlay as first built;
+runs 4–5 against ADR-0011's fix and then D-112's.
+
+**The number this section exists for — the overlay's measured life on a real page:**
+
+| run | build | measured life | ended by |
+|---|---|---|---|
+| 1 | as first built | **21 ms** | `removeStale`, against a settled `pending` |
+| 2 | as first built | **6 ms** | same |
+| 3 | as first built | **8 ms** | same |
+| 4 | ADR-0011 | **10,026 ms** | a trusted Escape — the person |
+| 5 | + D-112 | **10,013 ms** | a trusted Escape — the person |
 
 | Bullet | Settled? |
 |---|---|
 | 9 — the nonce channel is per-world (**blocking**) | **Yes, measured** (D-106). Invisible by all five routes, with the page-sets-its-own-expando control that makes the negative mean something. No redesign. |
 | 4 — a synthetic click is ignored (**blocking**) | **Yes.** Four kinds of page-dispatched event: nothing sent, overlay still up; then a CDP-driven *trusted* click at the same button sends exactly one response. The pairing is the control — a dead button fails it rather than passing. |
 | 6 — AC-10 for the content-script context (**blocking**) | **Yes**, with its positive control: a `fetch` from inside that same isolated world *is* caught by the observer and seen by the local server. Attribution limit written into the suite. |
-| 5 — the navigation race (T9) | **Yes**, twice: as a browser fact and through the product. B-017's fix holds in a browser. |
+| 1 — **AC-05** | **Yes, through the product, from run 4.** On the overlay a real rung-3 delivery put on a real drifted page: the countdown ticks from the configured seconds, a trusted click during it opens the chooser and settles nothing, `overlay.countdownDone` renders at zero with the overlay still up, and a trusted Escape dismisses it. The Escape is also the positive control for the click check — the same reader and the same record *did* show a response once one was really given. |
+| 5 — the navigation race (T9) | **Yes**, twice: as a browser fact and through the product. |
 | 10 — the outcome reaches `deliveredVia` | **Yes**, both directions. |
 | 2 — AC-24 | **Yes**, including D-101's one sentence per session and D-102's moved assertion. |
-| 1 — **AC-05** | **No, and this is B-021.** Proved of the content script in a real page with real trusted input — the configured countdown ticks, `overlay.countdownDone` renders at zero and the overlay stays up, a trusted click during the countdown works, a trusted Escape dismisses. **Not proved of the product as wired:** the overlay is removed 6–21 ms after it mounts, so nobody can reach any of it. See §2.1 and ADR-0011. |
+| §2.1 — removal follows the answer | **Yes, all three events.** A panel answer takes the overlay down 10 ms after the answer is recorded, with the session still ACTIVE so the removal cannot be `removeStale`'s doing (D-112, run 5; it was still standing with its nonce record in run 4). A pause removes it in 3,100 ms and writes **no** dismissal for a removal the user did not ask for. The TTL path is unit-tested. |
 
-**AC-05 is not claimed until the suite has been re-run against ADR-0011's fix.** §8.2's
+**What the e2e found that no review or unit test did.** Run 3 found B-021, the S1 — the overlay
+torn off the page in 6–21 ms, which 2,494 passing tests were silent about because one of them
+asserted it. Run 4 found B-028 — D-104's hook wired to only one of `createResponder`'s two
+instances, so an answer in the side panel left the overlay standing — **after an independent
+code review of the same change had just missed it.** Both were diagnosed from the source and
+then measured, not inferred from a symptom.
+
+**Limits, named rather than discovered later.** Six named skips: the host-permission prompt;
+`prefers-reduced-motion` against the real OS setting; the `<dialog>` contention fallback
+(Chrome 159 stacks modal dialogs, so `showModal()` never threw and the branch is unreachable
+here); a hostile page removing the host element by **script** (T17/T18 residual, D-095, not
+dressed up as covered); a level-2 delivery (Day 17); and, from D-113, the Day 17 expectation
+that a Strict session with a working overlay is told nothing at session start. §8.2's
 `clampedFrom` assertion was replaced by its consequence, because that field is persisted
-nowhere (D-107).
-
-Still unproven, named rather than dressed up: the `<dialog>` contention fallback (Chrome 159
-stacks modal dialogs, so `showModal()` never threw — the branch the fallback exists for was
-not reachable); a hostile page removing the host element by script; the host-permission
-prompt; the real OS reduced-motion setting; a level-2 delivery (Day 17). The run installs a
-`dist/` copy whose manifest promotes the two *already-optional* patterns to
-`host_permissions`, with `sw.js` and `overlay.js` asserted byte-identical — a stated harness
-variance, not a silent one.
+nowhere (D-107). **B-024 is not evidenced by this suite** — its author said so before the run
+rather than after: the pair of checks is consistent with the fix but cannot prove it, because
+Strict + overlay ON shows the same sentence either way. The runs install a `dist/` copy whose
+manifest promotes the two *already-optional* patterns to `host_permissions`, with `sw.js` and
+`overlay.js` asserted byte-identical — a stated harness variance, not a silent one.
 
 ## 9. The diagnostic codes this day introduced
 

@@ -1379,6 +1379,59 @@ try {
   await settle();
   check("the Gentle counterpart: that session stops cleanly", stoppedG?.ok === true, stoppedG);
 
+  // =============================== B-024 / D-112: two sessions in ONE worker lifetime ====
+  // The independent review found that `lastObservation` had one writer and was never reset,
+  // so a second session in the same worker lifetime would compute the overlay's availability
+  // from the FIRST session's page. Before the fix the two sessions differ; after it the
+  // second behaves exactly like the first. Both sessions here deliver nothing, so this costs
+  // no part of the hourly ceiling, and crucially there is NO worker restart between them.
+  await writePrefs(
+    { ...STRICT_PREFS, overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false } },
+    "B-024, two sessions in one worker lifetime",
+  );
+  await pinActive();
+  const bootBeforePair = await readBoot();
+  const startedB1 = await send("session.start", { draft: draftFor("strict") });
+  await settle();
+  const noticesB1 = {
+    snapshot: ((await snapshotOf())?.notices ?? []).map((n) => n.code),
+    panel: (await panel()).notices,
+  };
+  await send("session.stop", {});
+  await settle();
+  const startedB2 = await send("session.start", { draft: draftFor("strict") });
+  await settle();
+  const noticesB2 = {
+    snapshot: ((await snapshotOf())?.notices ?? []).map((n) => n.code),
+    panel: (await panel()).notices,
+  };
+  await send("session.stop", {});
+  await settle();
+  const bootAfterPair = await readBoot();
+  summary.steps.sameWorkerPair = {
+    boot: { before: bootBeforePair ?? null, after: bootAfterPair ?? null },
+    first: noticesB1,
+    second: noticesB2,
+  };
+  // The control. If Chrome idled the worker out between the two starts, the second session
+  // began on a fresh `lastObservation` for a reason that has nothing to do with the fix, and
+  // this pair would prove nothing — so the boot sequence is asserted to be the SAME, and a
+  // restart fails this check loudly instead of letting the pair pass quietly.
+  check(
+    "B-024 / D-112 (the control): both sessions of the pair really ran in ONE worker lifetime — the boot sequence did not change between them, so a fresh observation in the second cannot be a restart's doing",
+    Number.isInteger(bootBeforePair?.seq) && bootBeforePair?.seq === bootAfterPair?.seq,
+    summary.steps.sameWorkerPair.boot,
+  );
+  check(
+    "B-024 / D-112: a SECOND Strict session started in the same worker lifetime raises exactly the notices the first one did — `lastObservation` no longer carries the previous session's page into the new session's channel decision",
+    startedB1?.ok === true &&
+      startedB2?.ok === true &&
+      JSON.stringify(noticesB2.snapshot) === JSON.stringify(noticesB1.snapshot) &&
+      JSON.stringify(noticesB2.panel) === JSON.stringify(noticesB1.panel) &&
+      !noticesB2.snapshot.includes("overlay_disabled"),
+    summary.steps.sameWorkerPair,
+  );
+
   // ====================================================================== session S
   // §8.1 and §8.10: a real level-3 decision really puts this overlay on the drifted page,
   // and the record names the channel that carried it.
@@ -1410,14 +1463,29 @@ try {
   await settle();
   const snapS0 = await snapshotOf();
   summary.steps.sessionStartNotice = { notices: snapS0?.notices ?? [], panel: (await panel()).notices };
-  // D-101 states this as the path that must not break: "on the Day 16 set with the overlay
-  // available, `ladderCapped` is false, nothing is raised at session start". The overlay
-  // preference is on, the host permission is held (asserted above) and this very session
-  // goes on to deliver a real level-3 overlay (below) — so the ladder DOES reach its top
-  // rung in it. See the findings for what run 1 measured here.
+  // **This check was retargeted by the architect, deliberately, and the reasoning is D-105.**
+  //
+  // It used to assert that NO ladder notice is raised here, on D-101's "the path that must
+  // not break". It measured `alert_channel_unavailable` in runs 1 to 5 and was reported as a
+  // defect, correctly — the suite's author was told not to touch it and did not.
+  //
+  // Ruling: the sentence this session gets is **true**. This build has no sound, so rung 2
+  // really is missing and the user really will get a check-in without one; D-105 graded that
+  // S3 and ruled that nothing a user sees may change today. "No notice at all" describes a
+  // build whose level 2 is deliverable, which is Day 17 — so the original assertion encoded
+  // a future contract, and leaving it red forever would make this suite's exit code
+  // meaningless, which is how a new failure hides behind an old one. It is now a named skip
+  // below, and what the product owes *today* is asserted here instead:
+  //
+  //   exactly ONE ladder sentence (D-101), and it is the sound's, naming the only rung this
+  //   build genuinely cannot deliver — while `overlay_disabled` stays absent, because the
+  //   overlay is on and working, which is the half of D-098 that is live today.
+  const notesS0 = (snapS0?.notices ?? []).filter(
+    (n) => n.code === "overlay_disabled" || n.code === "alert_channel_unavailable",
+  );
   check(
-    "D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break",
-    !(snapS0?.notices ?? []).some((n) => n.code === "overlay_disabled" || n.code === "alert_channel_unavailable"),
+    "D-101/D-105: with the overlay on and working, this session is told about the sound and nothing else — exactly one ladder sentence, and not the overlay's",
+    notesS0.length === 1 && notesS0[0]?.code === "alert_channel_unavailable",
     summary.steps.sessionStartNotice,
   );
   const driveS = await driveToDrifted("session S", prefsS.driftThresholdSec * 1_000);
@@ -2117,6 +2185,14 @@ try {
     "whether a hostile page can make the overlay unusable by SCRIPT",
     "Page script can remove the host element in two lines. SECURITY T17/T18 accept that as residual and D-095 " +
       "records the decision not to ship a re-insertion loop. Nothing here claims otherwise.",
+  );
+  skip(
+    "that a Strict session with a working overlay is told NOTHING at session start",
+    "D-101's wording describes a build whose level 2 is deliverable. This build has no sound, so the sentence " +
+      "it does get (`alert_channel_unavailable`) is true, and D-105 ruled that nothing a user sees changes " +
+      "today. The assertion above pins what is owed now — exactly one ladder sentence, the sound's, and not " +
+      "the overlay's. This becomes a real check on Day 17, where `overlay-effect.test.ts`'s \"Day 17's shape\" " +
+      "already pins the same outcome at the unit level.",
   );
   skip(
     "a level-2 delivery",

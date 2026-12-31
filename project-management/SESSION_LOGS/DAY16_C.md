@@ -86,11 +86,38 @@ undetermined set reaches exactly one expression and never a decision, a clamp or
 
 ## Status at the end of this session
 
-**Day 16 is IMPLEMENTED and unit-green. It is not TESTED and not DONE, and it is not merged.**
+**Day 16 is implemented, unit-green, reviewed, and measured in a browser.**
 
-Rule 6 needs passing tests *and* the required review for `DONE`; AC-05 additionally needs the e2e
-re-run, because the e2e is the only thing that found the defect and is therefore the only thing that
-can show it is gone. Both are blocked on the account usage limit, not on anything about the code.
+After the usage limit lifted, both blocked agents resumed from their saved work and both delivered.
 
-The work is committed to `feat/day-16-overlay` so that 1,958 lines of it are not sitting in a dirty
-tree. Nothing is merged to `main` and nothing is pushed.
+- **The independent review (D16-C7)** found four defects and would not sign off without one:
+  B-024, where `lastObservation` had a single writer and no reset, so the B-022 fix held only for
+  the first session of a worker's lifetime. It also caught that ADR-0011's "exactly three events and
+  nothing else" was false as written — `overlayTabGone` and `deleteAll` also remove an overlay, and
+  both are correct — which is now amended in the ADR and the spec rather than defended (D-111).
+- **The e2e re-run (D16-C8)** proved B-021 fixed: the overlay lived **10,026 ms** and came down only
+  on a trusted Escape, and AC-05's three interaction bullets hold through the product. It also found
+  **B-028**, an S2 that the code review had just missed — D-104's hook wired to only one of
+  `createResponder`'s two instances, so an answer in the side panel left the overlay standing.
+- Both defects were fixed, and run 5 confirmed B-028 in Chrome: the overlay comes off the page
+  **10 ms after the answer is recorded**, with the session still ACTIVE so the removal cannot be
+  `removeStale`'s doing.
+
+What is recorded as *not* established, in the tracker and in OVERLAY_SPEC §8.11 rather than only
+here: **B-024 has no unit test and the e2e does not evidence it.** `sw.ts` cannot be imported under
+vitest, and the suite's own author said before its run that its B-024 checks are consistent with the
+fix and cannot prove it, because Strict + overlay ON shows the same sentence either way. Settling it
+needs `sw.ts`'s observation facts extracted the way `overlayLifecycle` was, which would also settle
+B-019. That is a Day 17 task.
+
+One last architect call (D-113): the suite's remaining red encoded **Day 17's** contract, not Day
+16's, and a suite that exits 1 forever cannot gate anything — the next real failure would hide
+behind the standing one, in the one file that caught both of this day's worst defects. The future
+expectation is now the sixth named skip; what the product owes today is asserted in its place.
+
+## The count that matters most
+
+Of Day 16's defects, **three were compositions of separately-correct, separately-tested parts**
+(D-104, D-110, D-112) and **two were true-sounding comments of mine standing in for a check**. Five
+agent reports corrected the architect on something, twice by proving an assertion I had specified
+could not be written at all. No control that mattered was run by whoever wrote the thing it tested.
