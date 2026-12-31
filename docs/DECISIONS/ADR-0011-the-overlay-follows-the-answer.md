@@ -75,6 +75,17 @@ It comes down on exactly three events:
 there is the session-level question only, which is the one a state observer can actually
 answer.
 
+> **Correction, made after the independent review (D-111).** This section first said the
+> overlay comes down on those three events "and no others". That is false, and the reviewer
+> found it by checking the sentence against the code rather than against this document.
+> **Two further paths remove an overlay, and both are correct:** `overlayTabGone`, when the
+> document itself has gone (navigation or tab close — recorded `dismissed`, API_CONTRACTS
+> §4.8), and `deleteAll` step 3, when the user is erasing everything. The three events above
+> are the three ways an overlay's **question** ends; these two are the page or the data
+> ceasing to exist underneath it. The absolute is removed deliberately: a reader checking
+> the code against it would find two counterexamples, and the likeliest result of that is
+> someone deleting a correct path to match a document.
+
 ### The hole this opens, and the hook that closes it
 
 With `pending` out of the guard, an intervention answered from **another surface** — the

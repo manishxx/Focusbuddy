@@ -74,13 +74,17 @@ session stops.** It stays while **both**:
 - a session is ACTIVE; and
 - the adapter still holds the pending nonce record for the intervention it is showing.
 
-It comes down on exactly three events, and nothing else may take it down:
+It comes down on three events — the three ways its **question** can end:
 
 | Event | What records what |
 |---|---|
 | The user answers it, on the overlay or any other surface | `respond.ts` records the answer; the removal records nothing |
 | `expiresAt` passes | `ttlElapsed` records `dismissed` (D-092) |
 | The session stops being ACTIVE — pause, break, end, or no session | nothing is recorded |
+
+Two further paths also remove an overlay and are **not** defects (D-111): `overlayTabGone`,
+when the document itself is gone, and `deleteAll`, when the user is erasing everything.
+Those are the page or the data ceasing to exist under the overlay, not the question ending.
 
 **`pending` is not one of those events, and must never be used as one.** It means "a delivery
 has been attempted"; `confirm` closes the attempt, not the conversation with the user. An

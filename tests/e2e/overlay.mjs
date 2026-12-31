@@ -1244,6 +1244,24 @@ try {
     return { win, relevantTab, irrelevantTab, episodeId: st?.drift?.episodeId };
   };
 
+  /**
+   * The page's own record of the host element coming and going, with timestamps. The host
+   * lives in the page's light DOM, so page script can see it arrive and leave even though
+   * the shadow root is closed to it — which makes the page itself the witness for how long
+   * the overlay was really there.
+   */
+  const watchHostElement = (target) =>
+    target.evaluate(() => {
+      window.__fbLife = [];
+      const look = () => {
+        const present = document.querySelector("fb-focus-overlay") !== null;
+        const last = window.__fbLife[window.__fbLife.length - 1];
+        if (last === undefined || last.present !== present) window.__fbLife.push({ present, at: Date.now() });
+      };
+      new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true });
+      look();
+    });
+
   /** The puppeteer Page for the drifted tab, so its DOM and its input can be driven. */
   const driftedPage = async () => {
     for (let i = 0; i < 30; i++) {
@@ -1265,6 +1283,8 @@ try {
     maxPerSession: 12,
   };
   const COOLDOWN_MS = 3 * 60_000;
+  /** Well under API_CONTRACTS §4.3's two-minute TTL, so an answer cannot be confused with it. */
+  const OVERLAY_TTL_GUARD_MS = 30_000;
   /** Enough for the cooldown plus the tick that follows it, twice over. */
   const REPEAT_TIMEOUT_MS = COOLDOWN_MS + 150_000;
 
@@ -1329,6 +1349,36 @@ try {
     );
   };
 
+  // ============================================== the Gentle counterpart, checked once
+  // The architect's brief for the B-022 fix claimed a Gentle session shows
+  // `alert_channel_unavailable` at session start, the implementer said it does not and
+  // never did — `decidedLevel` is 1 for every non-Strict mode, so `ladderCapped` is false
+  // and the session-start block never runs — and the architect asked to be told if this
+  // suite ever observed that sentence for a Gentle session. It does not, and this is the
+  // observation rather than a repetition of the claim. It costs one session start and stop
+  // and no deliveries, so it spends nothing from the hourly ceiling.
+  await writePrefs(
+    { ...STRICT_PREFS, overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false } },
+    "the Gentle counterpart",
+  );
+  await pinActive();
+  const startedG = await send("session.start", { draft: draftFor("gentle") });
+  await settle();
+  const snapG = await snapshotOf();
+  const panelG = await panel();
+  summary.steps.gentleNotice = { notices: (snapG?.notices ?? []).map((n) => n.code), panel: panelG.notices };
+  check(
+    "the Gentle counterpart: a GENTLE session raises NO ladder notice at session start — neither `alert_channel_unavailable` nor `overlay_disabled`, in the snapshot or in the panel's words",
+    startedG?.ok === true &&
+      !(snapG?.notices ?? []).some((n) => n.code === "alert_channel_unavailable" || n.code === "overlay_disabled") &&
+      !panelG.notices.includes(bank["notice.alert_channel_unavailable"]) &&
+      !panelG.notices.includes(bank["notice.overlay_disabled"]),
+    summary.steps.gentleNotice,
+  );
+  const stoppedG = await send("session.stop", {});
+  await settle();
+  check("the Gentle counterpart: that session stops cleanly", stoppedG?.ok === true, stoppedG);
+
   // ====================================================================== session S
   // §8.1 and §8.10: a real level-3 decision really puts this overlay on the drifted page,
   // and the record names the channel that carried it.
@@ -1378,16 +1428,7 @@ try {
   if (drifted !== null) {
     sCdp = await drifted.createCDPSession();
     await sCdp.send("DOM.enable");
-    await drifted.evaluate(() => {
-      window.__fbLife = [];
-      const look = () => {
-        const present = document.querySelector("fb-focus-overlay") !== null;
-        const last = window.__fbLife[window.__fbLife.length - 1];
-        if (last === undefined || last.present !== present) window.__fbLife.push({ present, at: Date.now() });
-      };
-      new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true });
-      look();
-    });
+    await watchHostElement(drifted);
   }
   // Three check-ins: level 1, then the rung-2 repeat (which clamps, since no build has a
   // sound), then rung 3 — the overlay. The Strict cooldown floor of three minutes is
@@ -1423,15 +1464,22 @@ try {
     })();
   }, 300);
   const thirdS = await waitForDelivery(3, REPEAT_TIMEOUT_MS);
-  await sleep(3_000);
+  // Short on purpose: AC-05's "a button clicked during the countdown" has to be driven
+  // INSIDE the configured seconds, so everything slow is done after the interaction below.
+  await sleep(1_200);
   clearInterval(watcher);
   if (drifted !== null) sLife.push(...(await drifted.evaluate(() => window.__fbLife ?? [])));
   const recordsS = await interventionsOf(sessionS);
   const levelThree = recordsS.find((r) => r.level === 3);
   const onPage = sLife.filter((e) => e.present === true);
-  const offPage = sLife.filter((e) => e.present === false);
-  const lifetimeMs =
-    onPage.length > 0 && offPage.length > 1 ? (offPage[offPage.length - 1]?.at ?? 0) - (onPage[0]?.at ?? 0) : null;
+  // The life, computed so that "it is still up" is a reading and not a gap: the first
+  // appearance, then the first disappearance AFTER it. Before ADR-0011 there always was
+  // one, 6–21 ms later; now there should be none until the user answers.
+  const upAt = onPage[0]?.at ?? null;
+  const downAt = upAt === null ? null : (sLife.find((e) => e.present === false && e.at >= upAt)?.at ?? null);
+  const readAt = Date.now();
+  const lifetimeMs = upAt === null ? null : downAt === null ? null : downAt - upAt;
+  const stillUpAfterMs = upAt === null || downAt !== null ? null : readAt - upAt;
   const channelInputsS = await swEvalRaw(
     `Promise.all([
        chrome.storage.local.get("prefs").then((g) => g.prefs?.overlay ?? null),
@@ -1450,6 +1498,7 @@ try {
     overlayPendingSeen: pendingSeen,
     hostElementLife: sLife,
     lifetimeMs,
+    stillUpAfterMs,
   };
   // The decision is read from the record, not from the poller: `pending` carries the level
   // and is settled by `confirm` within milliseconds of the overlay going up, so no poller at
@@ -1505,14 +1554,240 @@ try {
     { life: sLife, lifetimeMs, lastState: sLife[sLife.length - 1] ?? null },
   );
   note(
-    `The overlay's measured life on the page in this run: ${lifetimeMs === null ? "not measured" : `${lifetimeMs} ms`}. ` +
-      "OVERLAY_SPEC §4 / D-092 say it waits until the user answers it or until `overlay.pending.expiresAt`, two minutes later.",
+    "THE MEASURED LIFE OF THE OVERLAY ON THE PAGE (ADR-0011's whole subject): " +
+      (lifetimeMs !== null
+        ? `it was removed ${lifetimeMs} ms after it appeared, with nobody having answered it.`
+        : stillUpAfterMs !== null
+          ? `still on the page ${stillUpAfterMs} ms after it appeared and after its own \`confirm\` had settled, waiting for the user.`
+          : "not measured — the overlay never appeared.") +
+      " Before ADR-0011 this read 21 ms, 6 ms and 8 ms across three runs.",
   );
+  // =================== AC-05's three interaction bullets, THROUGH THE PRODUCT ==========
+  // Until ADR-0011 these could only be driven on a hand-mounted overlay, because the real
+  // one was gone in 6–21 ms. They are driven here on the overlay a real rung-3 delivery
+  // put on a real drifted page, with real trusted input from the browser, and they settle
+  // a real `InterventionRecord`.
+  const ac05 = { countdown: null, chooserOpened: null, responseAfterChooserClick: null, atZero: null, escape: null };
+  if (sCdp !== null && onPage.length >= 1) {
+    const view = await readOverlay(sCdp);
+    ac05.countdown = (/class="count"[^>]*>(\d+)</.exec(view.html ?? "") ?? [])[1] ?? null;
+    check(
+      "§8.1 / AC-05 (1 of 3, through the product): the overlay a real level-3 delivery put on the drifted page shows the CONFIGURED countdown, counting down from 7",
+      view.present === true && Number(ac05.countdown) > 0 && Number(ac05.countdown) <= RIG_COUNTDOWN,
+      { countdown: ac05.countdown, shadowRootType: view.shadowRootType },
+    );
+    // A click DURING the countdown, on the real overlay: "Take a break" opens the overlay's
+    // own chooser, which is an effect that does not settle the intervention — so the same
+    // overlay can then be watched to zero and dismissed with Escape.
+    const breakBox = await buttonBox(sCdp, bank["action.break"]);
+    if (breakBox !== null) await trustedClick(sCdp, breakBox);
+    await sleep(400);
+    const afterClick = await readOverlay(sCdp);
+    ac05.chooserOpened = /<div class="chooser"(?![^>]*hidden)/.test(afterClick.html ?? "");
+    ac05.countdownAtClick = (/class="count"[^>]*>(\d+)</.exec(afterClick.html ?? "") ?? [])[1] ?? null;
+    const midRecords = await interventionsOf(sessionS);
+    ac05.responseAfterChooserClick = midRecords.find((r) => r.level === 3)?.response ?? null;
+    check(
+      "§8.1 / AC-05 (2 of 3, through the product): a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, the countdown is still running, and the intervention is not settled by it (the countdown is a display, not a gate)",
+      ac05.chooserOpened === true &&
+        Number(ac05.countdownAtClick) > 0 &&
+        ac05.responseAfterChooserClick === null &&
+        afterClick.present === true,
+      ac05,
+    );
+    // Past zero on the real overlay.
+    const mountAt = onPage[0]?.at ?? Date.now();
+    await sleep(Math.max(0, mountAt + (RIG_COUNTDOWN + 3) * 1_000 - Date.now()));
+    const zeroView = await readOverlay(sCdp);
+    const lifeAtZero = await drifted.evaluate(() => window.__fbLife ?? []);
+    ac05.atZero = {
+      count: (/class="count"[^>]*>(\d+)</.exec(zeroView.html ?? "") ?? [])[1] ?? null,
+      doneLine: (zeroView.html ?? "").includes(bank["overlay.countdownDone"]),
+      present: zeroView.present,
+      upForMs: Date.now() - mountAt,
+      life: lifeAtZero,
+    };
+    check(
+      '§8.1 / AC-05 (3 of 3, through the product) / D-092: at zero the real overlay\'s line becomes "Ready when you are." and the overlay IS STILL ON THE PAGE, seconds after its own `confirm` settled — the delivery no longer destroys itself',
+      ac05.atZero.count === "0" && ac05.atZero.doneLine === true && zeroView.present === true,
+      ac05.atZero,
+    );
+    // Escape, and the record it writes. This is also the POSITIVE CONTROL for the "not
+    // settled by the chooser click" assertion above: the same reader, the same overlay and
+    // the same record do show a response once one is really given, so that check cannot be
+    // passing because nothing could ever have been read.
+    await trustedEscape(sCdp);
+    await sleep(1_500);
+    const afterEscape = await readOverlay(sCdp);
+    const finalRecords = await interventionsOf(sessionS);
+    const finalThree = finalRecords.find((r) => r.level === 3);
+    ac05.escape = {
+      present: afterEscape.present,
+      response: finalThree?.response ?? null,
+      respondedAt: finalThree?.respondedAt ?? null,
+      life: await drifted.evaluate(() => window.__fbLife ?? []),
+    };
+    check(
+      "§8.1 / AC-05 / T13 (through the product): a trusted Escape on the real overlay takes it off the page and records `dismissed` against the real intervention — and this is the control that makes check 2 of 3 mean something, since the same reader DID see a response once one was given",
+      afterEscape.present === false && ac05.escape.response === "dismissed",
+      ac05.escape,
+    );
+  } else {
+    check("§8.1 / AC-05 through the product: the real overlay could be driven at all", false, {
+      sCdp: sCdp !== null,
+      onPage: onPage.length,
+    });
+  }
+  summary.steps.ac05 = ac05;
+
   const stoppedS = await send("session.stop", {});
   await settle();
   check("session S: the session stops cleanly", stoppedS?.ok === true, stoppedS);
   await closeWindow(driveS.win.id);
   await deleteAllBetween("session S → N");
+
+  // ====================================================================== sessions P and A
+  // ADR-0011 / OVERLAY_SPEC §2.1 name exactly three events that end an overlay: the person
+  // answers it, the clock answers for them, or the session stops being ACTIVE. Session S
+  // drove the first (Escape). These two drive the third and the other half of the first —
+  // an answer given on a DIFFERENT surface — because those are the paths the fix added and
+  // the paths a test can reach. Each is a check about something NOT happening (an overlay
+  // coming down; a dismissal NOT being written over a real answer), so each carries its own
+  // positive control.
+  //
+  // One session each, rather than two episodes in one, because the hard ceiling of six
+  // deliveries an hour (`HARD_MAX_PER_HOUR`, which no preference can raise) allows exactly
+  // two rung-3 overlays per hour and a second episode would depend on a recovery landing.
+
+  /** Drives a fresh Strict session to a standing rung-3 overlay. Returns null if it cannot. */
+  const driveToStandingOverlay = async (label) => {
+    await writePrefs(
+      { ...STRICT_PREFS, overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false } },
+      `${label}, strict, overlay on`,
+    );
+    await pinActive();
+    const started = await send("session.start", { draft: draftFor("strict") });
+    const sessionId = started?.data?.sessionId;
+    check(`${label}: a Strict session starts`, started?.ok === true && typeof sessionId === "string", {
+      ok: started?.ok,
+      error: started?.error,
+    });
+    if (typeof sessionId !== "string") return null;
+    const drive = await driveToDrifted(label, STRICT_PREFS.driftThresholdSec * 1_000);
+    const target = await driftedPage();
+    let cdp = null;
+    if (target !== null) {
+      cdp = await target.createCDPSession();
+      await cdp.send("DOM.enable");
+      await watchHostElement(target);
+    }
+    await waitForDelivery(1, 200_000);
+    await waitForDelivery(2, REPEAT_TIMEOUT_MS);
+    const third = await waitForDelivery(3, REPEAT_TIMEOUT_MS);
+    await sleep(2_000);
+    const view = cdp === null ? { present: false } : await readOverlay(cdp);
+    const records = await interventionsOf(sessionId);
+    // The positive control for both sessions below: the overlay really is standing, with a
+    // real level-3 record behind it, BEFORE the thing that is supposed to take it down. A
+    // check that an overlay "came down" is worth nothing if it was never up.
+    check(
+      `${label}: the rung-3 overlay is standing on the drifted page before the removal under test — the control without which "it came down" proves nothing`,
+      third.ok === true && view.present === true && records.some((r) => r.level === 3),
+      { delivered: third.ok, present: view.present, levels: records.map((r) => r.level) },
+    );
+    return { sessionId, drive, target, cdp, standing: view.present === true, records };
+  };
+
+  // ---- session P: the session stops being ACTIVE (ADR-0011's third event) -------------
+  const pSession = await driveToStandingOverlay("session P");
+  if (pSession !== null) {
+    const pausedReply = await send("session.pause", {});
+    await sleep(2_500);
+    const afterPause = pSession.cdp === null ? { present: null } : await readOverlay(pSession.cdp);
+    const pRecords = await interventionsOf(pSession.sessionId);
+    const pThree = pRecords.find((r) => r.level === 3);
+    const pState = await activeState();
+    summary.steps.sessionP = {
+      pauseReply: pausedReply?.ok ?? null,
+      sessionState: pState?.session?.state ?? null,
+      overlayPresentAfterPause: afterPause.present,
+      overlayPendingAfterPause: await overlayPendingOf(),
+      record: pThree === undefined ? null : { level: pThree.level, response: pThree.response ?? null },
+      life: pSession.target === null ? null : await pSession.target.evaluate(() => window.__fbLife ?? []),
+    };
+    check(
+      "ADR-0011 / OVERLAY_SPEC §2.1: a session that stops being ACTIVE takes its overlay off the page — the user paused, so the question goes with the session",
+      pausedReply?.ok === true &&
+        pState?.session?.state === "PAUSED" &&
+        afterPause.present === false &&
+        summary.steps.sessionP.overlayPendingAfterPause === null,
+      summary.steps.sessionP,
+    );
+    check(
+      "ADR-0011: and NOTHING is recorded for it — a removal the state asked for is not an answer, so the intervention carries no `dismissed` the user never gave. (The control for this reading is session S, where the same reader on the same field DID see `dismissed` after a real Escape.)",
+      pThree !== undefined && pThree.response === undefined,
+      summary.steps.sessionP.record,
+    );
+    const stoppedP = await send("session.stop", {});
+    await settle();
+    check("session P: the session stops cleanly", stoppedP?.ok === true, stoppedP);
+    await closeWindow(pSession.drive.win.id);
+  }
+  await deleteAllBetween("session P → A");
+
+  // ---- session A: answered on another surface (ADR-0011's other half) -----------------
+  const aSession = await driveToStandingOverlay("session A");
+  if (aSession !== null) {
+    const snapA = await snapshotOf();
+    const checkInId = snapA?.session?.checkIn?.interventionId ?? null;
+    const answeredAt = Date.now();
+    // The side panel's own route — `intervention.respond` through the router, the command
+    // the panel's button sends — for the intervention the overlay is standing for. Nothing
+    // here touches the overlay: the point is that answering elsewhere closes it.
+    const respondReply = await send("intervention.respond", { interventionId: checkInId, response: "continue" });
+    await sleep(2_500);
+    const afterAnswer = aSession.cdp === null ? { present: null } : await readOverlay(aSession.cdp);
+    // Attribution: the session must still be ACTIVE, or the removal would be `removeStale`'s
+    // doing rather than the answer's, and this check would be measuring the other path.
+    const aState = await activeState();
+    const aRecords = await interventionsOf(aSession.sessionId);
+    const aThree = aRecords.find((r) => r.level === 3);
+    summary.steps.sessionA = {
+      checkInId,
+      respondReply: respondReply?.ok ?? respondReply,
+      snapshotLevel: snapA?.session?.checkIn?.level ?? null,
+      sessionStateAfterAnswer: aState?.session?.state ?? null,
+      overlayPresentAfterAnswer: afterAnswer.present,
+      overlayPendingAfterAnswer: await overlayPendingOf(),
+      record:
+        aThree === undefined
+          ? null
+          : { level: aThree.level, response: aThree.response ?? null, respondedAt: aThree.respondedAt ?? null },
+      answeredAt,
+      life: aSession.target === null ? null : await aSession.target.evaluate(() => window.__fbLife ?? []),
+    };
+    check(
+      "ADR-0011 / D-104: an intervention answered from ANOTHER surface — the side panel's own `intervention.respond`, for the very intervention the overlay is standing for — takes the overlay off the page, so the page is not left asking a question that has been answered",
+      respondReply?.ok === true &&
+        typeof checkInId === "string" &&
+        aState?.session?.state === "ACTIVE" &&
+        afterAnswer.present === false &&
+        summary.steps.sessionA.overlayPendingAfterAnswer === null,
+      summary.steps.sessionA,
+    );
+    check(
+      "ADR-0011 / D-104: and the record carries the answer the user really gave — `continue` from the panel, NOT a `dismissed` written over it by the removal, and timed to the answer rather than to a later TTL",
+      aThree?.response === "continue" &&
+        typeof aThree?.respondedAt === "number" &&
+        aThree.respondedAt - answeredAt < OVERLAY_TTL_GUARD_MS,
+      summary.steps.sessionA.record,
+    );
+    const stoppedA = await send("session.stop", {});
+    await settle();
+    check("session A: the session stops cleanly", stoppedA?.ok === true, stoppedA);
+    await closeWindow(aSession.drive.win.id);
+  }
+  await deleteAllBetween("session A → N");
 
   // ====================================================================== session N
   // §8.5 / T9 through the product: the document is replaced BETWEEN the two injection

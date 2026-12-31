@@ -163,7 +163,17 @@ const boot = createBoot({
           resolver.clearAll();
           // The tracker keeps its memory while the session is merely paused: the raw
           // signals stay current (M3), and only the end of the session forgets them.
-          if (!present) attention.reset();
+          if (!present) {
+            attention.reset();
+            // B-024 / D-110: and so does the last observation. It had exactly one writer and
+            // no reader ever cleared it, so `undeterminedChannels()`'s premise — "at
+            // `session.start` there is no observation and there cannot be one" — held only
+            // for the first session of a worker's life. Every session after it computed the
+            // overlay's availability from a page the previous session was looking at, which
+            // decided whether that user was warned about their ladder at all. Cleared at the
+            // end of the session, not on a pause: a paused session resumes on the same page.
+            lastObservation = null;
+          }
           wasActive = false;
           return;
         }
@@ -318,12 +328,16 @@ const deletePorts: DeletePorts = {
 const responder = createResponder({
   engine: () => boot.engine().catch(() => null),
   focusTab: (tabId) => chromeTabFocus.focus(tabId),
-  // D-104 / ADR-0011: an intervention answered anywhere takes its overlay down. Every surface's
-  // response goes through this one responder — the panel and the intervention page via the
-  // router, the notification's buttons via `onButtonClicked`, and the overlay itself — so
-  // this is the one hook that cannot be forgotten for a surface. It removes only when the
-  // overlay is up for this very intervention, and it records nothing: the answer that
-  // triggered it is already on the record.
+  // D-104 / ADR-0011: an intervention answered anywhere takes its overlay down. It removes
+  // only when the overlay is up for this very intervention, and it records nothing: the
+  // answer that triggered it is already on the record.
+  //
+  // **This responder serves the notification buttons only.** The sentence that used to stand
+  // here — that every surface's response goes through this one responder — was false, and
+  // D-112 is what it cost: `createResponder` is one implementation *instantiated twice*, and
+  // the router (the panel, the intervention page) builds its own, which had no hook. The
+  // identical line is now passed to `createRouter` below. Anything with behaviour added here
+  // has to go there too.
   onAnswered: (interventionId) => overlayLife.answered(interventionId),
   now: () => systemClock.now(),
 });
@@ -455,10 +469,17 @@ function deliverableChannels(): DeliverableChannels {
  * There is exactly one today, and one reason for it. Every per-page fact the overlay needs
  * — the host permission, the exclusion class, whether a content script can run there at all
  * — is a fact about the observed page, and `lastObservation` is set only by the observation
- * pipeline, which is gated on an ACTIVE session. So at `session.start` there is no
- * observation and there cannot be one: `deliverableChannels()` leaves `overlay` out of the
- * set for every Strict session, whatever the user's preference, and the ladder notice built
- * on that set reported a rung as missing that nothing had yet asked about.
+ * pipeline, which is gated on an ACTIVE session.
+ *
+ * **The premise this rested on, and the correction (B-024 / D-110).** This comment used to
+ * say that at `session.start` there is no observation "and there cannot be one". That was
+ * true of the *first* session of a service-worker lifetime and false of every one after it:
+ * `lastObservation` had one writer and no reader ever cleared it, so a second session in a
+ * live worker computed the overlay's availability from the page the previous session was
+ * looking at — and because `ladderCapped` asks about the **top rung only**, a stale "yes"
+ * silenced the session-start notice altogether while a stale "no" recorded a gap on no
+ * fresh evidence. It is cleared at the end of a session now (see `onState`), which is what
+ * makes the sentence above true rather than nearly true.
  *
  * This set is subtracted from what the user is told is missing and from nothing else. An
  * undetermined channel is still not delivered — a delivery needs a page — so no decision,
@@ -607,6 +628,10 @@ const router = createRouter({
   engine: () => boot.engine(),
   now: () => systemClock.now(),
   focusTab: (tabId) => chromeTabFocus.focus(tabId),
+  // D-112: the router builds its **own** responder, so the D-104 hook has to be given to it
+  // too. Measured in a browser: an intervention answered in the side panel left its overlay
+  // standing, asking a question the user had already answered.
+  onAnswered: (interventionId) => overlayLife.answered(interventionId),
   // Local time for "until 5pm": read here, never in the pure core (PARSER_SPEC §2).
   tzOffsetMin: () => -new Date().getTimezoneOffset(),
   overlay: {

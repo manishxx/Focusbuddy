@@ -97,6 +97,18 @@ export type RouterDeps = {
    */
   focusTab?: (tabId: number) => Promise<boolean>;
   /**
+   * D-112: "this intervention has now been answered", forwarded to this module's own
+   * responder.
+   *
+   * It has to be here as well as on `sw.ts`'s responder because **there are two of them**:
+   * `createResponder` is one implementation and is *instantiated twice* — once in `sw.ts`
+   * for the notification buttons, once here for the panel and the intervention page. D-104
+   * put the hook on one instance and a comment claimed it covered all four surfaces, which
+   * was false of the two this router serves: the surface ADR-0011 names first was the one
+   * surface it did not reach. Absent means nothing is notified, as before.
+   */
+  onAnswered?: (interventionId: string) => Promise<void>;
+  /**
    * The overlay side of §4.7. Absent (every build before Day 16, and any test that does not
    * care) means `overlay.response` is refused as `forbidden_sender`, which is what it was
    * before an overlay existed.
@@ -200,10 +212,15 @@ export function createRouter(deps: RouterDeps): { handle(message: unknown, sende
   /** null when storage couldn't be opened (D-023: the reply is storage_error). */
   const engineOrNull = (): Promise<Engine | null> => deps.engine().catch(() => null);
 
-  /** `intervention.respond`, shared with the notification buttons (src/shell/messaging/respond.ts). */
+  /**
+   * `intervention.respond`, the **same implementation** as the notification buttons use
+   * (src/shell/messaging/respond.ts) but a **separate instance**. Every dependency that
+   * carries behaviour has to be passed to both; D-112 is what it costs to forget one.
+   */
   const responder: Responder = createResponder({
     engine: engineOrNull,
     ...(deps.focusTab !== undefined && { focusTab: deps.focusTab }),
+    ...(deps.onAnswered !== undefined && { onAnswered: deps.onAnswered }),
     now: deps.now ?? (() => Date.now()),
   });
 
