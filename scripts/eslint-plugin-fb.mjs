@@ -140,6 +140,8 @@ const chromeCallArgs = {
       updateKeys:
         "chrome.tabs.update may only set url (via chrome.runtime.getURL), active or highlighted; got {{key}}.",
       world: 'chrome.scripting.executeScript: world must be absent or the literal "ISOLATED".',
+      offscreenReason:
+        'chrome.offscreen.createDocument: reasons must be the literal ["AUDIO_PLAYBACK"] (AUDIO_SPEC §5). No other reason is allowed, and a microphone reason never will be.',
     },
   },
   create(context) {
@@ -180,6 +182,23 @@ const chromeCallArgs = {
           if (node.arguments.length === 0) return;
           const obj = objectArg(node, node.arguments[0], "chrome.windows.create", "url");
           if (obj) checkUrl(obj, "chrome.windows.create", true);
+        } else if (chainIs(callee, "offscreen", "createDocument")) {
+          // AUDIO_SPEC §5: the document exists to play a tone and for nothing else. The
+          // reason is what Chrome grants capabilities on, so it is checked here rather
+          // than trusted to stay right.
+          const obj = objectArg(node, node.arguments[0], "chrome.offscreen.createDocument", "reasons");
+          if (!obj) return;
+          checkUrl(obj, "chrome.offscreen.createDocument", false);
+          for (const p of obj.properties) {
+            if (propName(p) !== "reasons") continue;
+            const v = unwrap(p.value);
+            const onlyPlayback =
+              v.type === "ArrayExpression" &&
+              v.elements.length === 1 &&
+              v.elements[0]?.type === "Literal" &&
+              v.elements[0].value === "AUDIO_PLAYBACK";
+            if (!onlyPlayback) context.report({ node: p, messageId: "offscreenReason" });
+          }
         } else if (chainIs(callee, "scripting", "executeScript")) {
           const obj = objectArg(node, node.arguments[0], "chrome.scripting.executeScript", "world");
           if (!obj) return;
@@ -189,6 +208,70 @@ const chromeCallArgs = {
             if (!(v.type === "Literal" && v.value === "ISOLATED")) context.report({ node: p, messageId: "world" });
           }
         }
+      },
+    };
+  },
+};
+
+/**
+ * fb/no-audio-capture — no microphone, on any path (AUDIO_SPEC §5, ADR-0012).
+ *
+ * This is the clearest line in the product: a tool that watches for drift and can also
+ * listen to a room is not the tool this is. Day 17 gives the extension an offscreen
+ * document and an `AudioContext`, which is the first time audio *capture* is even a
+ * neighbour of the code, so the ban is written down as a rule rather than as a sentence in
+ * a spec — the way `fetch` has been banned since Day 03.
+ *
+ * It matches the **name**, wherever it appears: as an identifier, as a member (computed or
+ * not), as a string literal, and inside a template. Names rather than object/property pairs,
+ * because the object is the part an author can vary (`navigator.mediaDevices`, a destructured
+ * `mediaDevices`, a saved reference) while the name is the part the API forces on them.
+ *
+ * `mediaDevices` itself is banned, not only `getUserMedia`: it is the only door to a
+ * microphone in an extension page, so banning the door closes every spelling of the handle.
+ * `MediaRecorder` and `createMediaStreamSource` exist only to consume a captured stream, and
+ * `tabCapture` captures the user's own audio, which the privacy rule (no page content) already
+ * forbids by another route.
+ */
+const AUDIO_CAPTURE_NAMES = new Set([
+  "getUserMedia",
+  "webkitGetUserMedia",
+  "mozGetUserMedia",
+  "mediaDevices",
+  "MediaRecorder",
+  "createMediaStreamSource",
+  "tabCapture",
+  "getDisplayMedia",
+]);
+
+const noAudioCapture = {
+  meta: {
+    type: "problem",
+    docs: { description: "No microphone or audio capture anywhere in src (AUDIO_SPEC §5)" },
+    schema: [],
+    messages: {
+      capture:
+        "No audio capture in Focus Buddy ({{name}}): the offscreen document's only reason is AUDIO_PLAYBACK (AUDIO_SPEC §5). A tool that watches for drift must not be able to listen to a room.",
+    },
+  },
+  create(context) {
+    const report = (node, name) => context.report({ node, messageId: "capture", data: { name } });
+    const checkText = (node, text) => {
+      if (typeof text !== "string") return;
+      for (const name of AUDIO_CAPTURE_NAMES) if (text.includes(name)) return report(node, name);
+    };
+    return {
+      Identifier(node) {
+        if (AUDIO_CAPTURE_NAMES.has(node.name)) report(node, node.name);
+      },
+      PrivateIdentifier(node) {
+        if (AUDIO_CAPTURE_NAMES.has(node.name)) report(node, node.name);
+      },
+      Literal(node) {
+        checkText(node, node.value);
+      },
+      TemplateElement(node) {
+        checkText(node, node.value?.raw);
       },
     };
   },
@@ -242,6 +325,7 @@ export default {
   meta: { name: "eslint-plugin-fb" },
   rules: {
     "chrome-access": chromeAccess,
+    "no-audio-capture": noAudioCapture,
     "chrome-call-args": chromeCallArgs,
     "core-imports": coreImports,
   },

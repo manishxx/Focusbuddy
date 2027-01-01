@@ -61,7 +61,7 @@ import { createClassifier } from "./classifier";
 import { recordDismissal } from "./dismissal";
 import { text } from "./format";
 import { showRecovery } from "./recovery";
-import type { EffectPorts, SignalsPort } from "./ports";
+import type { EffectPorts, SignalsPort, SoundRefusal } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
 
 const SNAPSHOT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -506,7 +506,7 @@ export function createEngine(options: EngineOptions): Engine {
         // D-093: when a `ShowOverlay` for this intervention is in the same pass, it queues
         // the one `confirm` once it knows its own outcome. Confirming here as well would
         // settle `pending` first and leave the overlay's result with nothing to settle.
-        if (pass.overlayExpected.has(fx.interventionId)) return;
+        if (pass.overlayExpected.has(fx.interventionId) || pass.soundExpected.has(fx.interventionId)) return;
         // §4.3: the outcome comes back as its own input, so the counters move only after
         // a delivery that really happened. Queued and never awaited: effects run
         // **inside** the serial queue, and awaiting a job queued behind this one would
@@ -588,6 +588,59 @@ export function createEngine(options: EngineOptions): Engine {
         }
         return;
       }
+      case "PlaySound": {
+        /**
+         * The level-2 sound (AUDIO_SPEC §4), mirroring `ShowOverlay` case for case — and
+         * deliberately **not** mirroring anything else about it.
+         *
+         * What is the same: the notification's outcome was parked by `DeliverAlert` in this
+         * pass, the port is asked and answers with a result rather than throwing, and the
+         * one `confirm` is queued here carrying both facts, so `deliveredVia` names
+         * `"sound"` only when a sound was really scheduled on a running context (D-088,
+         * D-093). A refused sound and a played sound are different facts and the record
+         * tells them apart.
+         *
+         * What is deliberately absent, and this is the point of the day: **nothing takes it
+         * down again, and nothing reconciles it.** There is no TTL alarm, no `armTtl`, no
+         * `forget`, no lifecycle module and no `removeStale` analogue in `onState`. A sound
+         * ends by itself in under a second. ADR-0011 exists because the overlay's on-screen
+         * presence was reconciled against `pending` — which means "a delivery was attempted"
+         * and never "the user has not answered yet" — and it cost Day 16 its merge after a
+         * browser measured the overlay living 6–21 ms. The overlay needed reconciling
+         * because it *persists*. The sound does not, so the correct amount here is none.
+         *
+         * Also absent: a dismissal path. `recordDismissal` is about a user answering, or
+         * navigating away from, something that was still on their screen; a tone that has
+         * already finished cannot be dismissed, and there is no refusal here that is an
+         * outcome of the user's in the way the overlay's `dismissed` is.
+         *
+         * **Mute needs no code here at all.** ADR-0010's mute is read by the policy, which
+         * returns `silent("muted")` before any level is decided (`alert.ts`, ordering test
+         * in `tests/unit/policy/order.test.ts`), so a muted session emits no `DeliverAlert`
+         * and therefore no `PlaySound`. Suppressing the sound a second time in the shell
+         * would be a second answer to a question already settled, and the two could disagree.
+         */
+        const outcome = pass.notificationOutcome.get(fx.interventionId) ?? "failed";
+        const port = ports.sound;
+        let played = false;
+        if (port === undefined) {
+          // Not a refusal: a build with no sound port delivers its notification and records
+          // exactly that, with no notice — there is nothing to tell a user about a channel
+          // this build never had (D-088). Every build before Day 17 is this case.
+          codes.push("E_SOUND_NO_PORT");
+        } else {
+          const out = await port.play();
+          if (out.ok) played = true;
+          else codes.push(SOUND_REFUSAL_DIAG[out.refusal]);
+        }
+        void settle({
+          kind: "confirm",
+          interventionId: fx.interventionId,
+          outcome,
+          ...(played && { extraVia: ["sound" as const] }),
+        });
+        return;
+      }
       case "RecordIntervention": {
         if (repos.interventions === null) return;
         const written = await repos.interventions.put(fx.record);
@@ -651,6 +704,21 @@ export function createEngine(options: EngineOptions): Engine {
   };
 
   /** Codes only, never a host or a URL (SECURITY T17). */
+  /**
+   * AUDIO_SPEC §4: a refused sound leaves a diag code and **no notice**.
+   *
+   * No notice, because there is no true sentence in the bank to raise. The one the ladder
+   * uses, `alert_channel_unavailable`, reads "Check-in sounds aren't in this version yet"
+   * — which stops being true the moment this day ships, and is reported rather than
+   * reworded here because the message bank and `NoticeCode` are not this task's to change.
+   * A notice that is false is worse than a diag code that is only for us.
+   */
+  const SOUND_REFUSAL_DIAG: Readonly<Record<SoundRefusal, string>> = {
+    disabled: "E_SOUND_DISABLED",
+    unavailable: "E_SOUND_UNAVAILABLE",
+    failed: "E_SOUND_FAILED",
+  };
+
   const OVERLAY_REFUSAL_DIAG: Readonly<Record<OverlayRefusal, string>> = {
     permission_missing: "E_OVERLAY_NO_PERMISSION",
     unavailable_page: "E_OVERLAY_PAGE",
@@ -664,7 +732,7 @@ export function createEngine(options: EngineOptions): Engine {
    * `ladderNotice` returns one of these or nothing, and D-101's rule is written over this
    * type rather than over either string.
    */
-  type LadderNoticeCode = "overlay_disabled" | "alert_channel_unavailable";
+  type LadderNoticeCode = "overlay_disabled" | "sound_disabled";
 
   /**
    * D-094: which notice a ladder that cannot reach a rung earns — and the one case where
@@ -772,6 +840,7 @@ export function createEngine(options: EngineOptions): Engine {
     ShowRecovery: "E_FX_RECOVERY",
     DeliverAlert: "E_FX_ALERT",
     ShowOverlay: "E_FX_OVERLAY",
+    PlaySound: "E_FX_SOUND",
     RecordIntervention: "E_FX_INTERVENTION",
     RaiseNotice: "E_FX_NOTICE",
     AppendSegment: "E_FX_SEGMENT",
@@ -797,6 +866,14 @@ export function createEngine(options: EngineOptions): Engine {
   type Pass = {
     notificationOutcome: Map<string, "shown" | "failed">;
     overlayExpected: ReadonlySet<string>;
+    /**
+     * The same arrangement for the sound (AUDIO_SPEC §4). `RUNG_CHANNELS` is not
+     * cumulative, so at most one of `PlaySound` and `ShowOverlay` is ever in a pass — but
+     * `DeliverAlert` must not assume that, because the fact it needs is "is some other
+     * delivery effect for this intervention going to queue the `confirm`", and neither of
+     * the two sets answers that on its own.
+     */
+    soundExpected: ReadonlySet<string>;
     /** D-096: `prefs.overlay.enabled` — the one fact that tells "turned off" from "refused". */
     overlayEnabled: boolean;
   };
@@ -811,6 +888,7 @@ export function createEngine(options: EngineOptions): Engine {
     const pass: Pass = {
       notificationOutcome: new Map(),
       overlayExpected: new Set(effects.flatMap((fx) => (fx.type === "ShowOverlay" ? [fx.interventionId] : []))),
+      soundExpected: new Set(effects.flatMap((fx) => (fx.type === "PlaySound" ? [fx.interventionId] : []))),
       overlayEnabled,
     };
     for (const fx of effects) {

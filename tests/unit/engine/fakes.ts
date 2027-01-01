@@ -5,7 +5,13 @@ import { DAY15_CHANNELS } from "../policy/helpers";
 import type { UiSnapshot } from "../../../src/core/session/snapshot";
 import type { SessionInput } from "../../../src/core/session/types";
 import { createEngine, type EngineOptions, type EngineReply, type EngineRepos } from "../../../src/shell/engine/engine";
-import type { AlarmSpec, EffectPorts, NotificationContent, OverlayShowResult } from "../../../src/shell/engine/ports";
+import type {
+  AlarmSpec,
+  EffectPorts,
+  NotificationContent,
+  OverlayShowResult,
+  SoundPlayResult,
+} from "../../../src/shell/engine/ports";
 import { memoryKv, type MemoryKv } from "../../../src/shell/storage/memoryKv";
 import { openStorage, type OpenStorageResult } from "../../../src/shell/storage/openStorage";
 import { freshFactory, keyRange } from "../storage/fixtures";
@@ -48,9 +54,39 @@ export function fakeOverlay(answer: OverlayShowResult = { ok: true }): FakeOverl
   return o;
 }
 
-export function fakePorts(log: string[] = [], overlay?: EffectPorts["overlay"]): FakePorts {
+/**
+ * A fake sound port (AUDIO_SPEC §4). `answer` is what the next `play()` returns and `plays`
+ * counts them, so a test can assert the sound was asked for, how often, and what came back.
+ *
+ * It takes no argument, which is the contract: a sound is fire-and-forget and there is
+ * nothing to identify, cancel or reconcile.
+ */
+export type FakeSound = {
+  play: NonNullable<EffectPorts["sound"]>["play"];
+  plays: number;
+  answer: SoundPlayResult;
+};
+
+export function fakeSound(answer: SoundPlayResult = { ok: true }): FakeSound {
+  const s: FakeSound = {
+    answer,
+    plays: 0,
+    play: () => {
+      s.plays += 1;
+      return Promise.resolve(s.answer);
+    },
+  };
+  return s;
+}
+
+export function fakePorts(
+  log: string[] = [],
+  overlay?: EffectPorts["overlay"],
+  sound?: EffectPorts["sound"],
+): FakePorts {
   const ports: FakePorts = {
     ...(overlay !== undefined && { overlay }),
+    ...(sound !== undefined && { sound }),
     log,
     broken: false,
     alarms: {

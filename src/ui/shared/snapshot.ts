@@ -41,10 +41,10 @@ const ATTENTIONS: readonly Attention[] = ["ACTIVE_INPUT", "IDLE", "LOCKED", "BRO
 const STATUSES: readonly SnapshotStatus[] = ["on_task", "unsure", "drift_pending", "drifted", "recovering", "excluded"];
 const NOTICE_CODES: readonly NoticeCode[] = [
   "notifications_unavailable",
-  "alert_channel_unavailable",
   "overlay_permission_missing",
   "overlay_unavailable_page",
   "overlay_disabled",
+  "sound_disabled",
   "storage_error",
   "prefs_reset",
   "safe_mode",

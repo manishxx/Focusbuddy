@@ -266,6 +266,8 @@ export default tseslint.config(
       "no-implied-eval": "off",
       "fb/chrome-access": "error",
       "fb/chrome-call-args": "error",
+      // AUDIO_SPEC §5 / ADR-0012: no microphone, on any path, anywhere in src.
+      "fb/no-audio-capture": "error",
     },
   },
   {

@@ -123,24 +123,36 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
 - [x] D17-A2 ADR-0012 — the tones are synthesised, not shipped. A ratification of what the Day 2
       spike already did, not a new idea
 - [x] D17-A3 AUDIO_SPEC v1.1, rewritten against the measurements
-- [ ] D17-B1 the offscreen audio player: three tone recipes to SD-11's measured envelope (**≥ 0.5 s,
+- [x] D17-B1 the offscreen audio player: three tone recipes to SD-11's measured envelope (**≥ 0.5 s,
       short fade in/out, distinct rising pitches, ≥ 2 s apart when repeated**), one shared
       `AudioContext` per document, `prefs.sound.volume` on the envelope's peak gain
-- [ ] D17-B2 **the in-flight guard** — FEASIBILITY known gap 4 and item 10's recommendation, the one
+- [x] D17-B2 **the in-flight guard** — FEASIBILITY known gap 4 and item 10's recommendation, the one
       piece of this day known to be a defect before any code exists. A single in-flight promise,
       cleared when it settles so it survives Chrome's 30-second auto-close
-- [ ] D17-B3 `PlaySound` as an **effect with an outcome**, folded into the one `confirm` the way
+- [x] D17-B3 `PlaySound` as an **effect with an outcome**, folded into the one `confirm` the way
       `ShowOverlay` is (D-093, D-088). **It must not be reconciled against state** — a sound is
       fire-and-forget and has no presence to reconcile, which is the whole of ADR-0011 read backwards
-- [ ] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
+- [x] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
 - [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
       also settles B-019 and is the only way B-024's fix gets evidence (D-110)
+- [ ] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
+      `ladderNotice` restated on "the sentence names the highest rung the user has given up". Raised by
+      the implementer, which found that Day 17 turns a true-but-useless sentence into a **false** one
+- [ ] D17-C4 **D-116** — the two e2e suites whose contracts Day 17 replaces: `overlay.mjs`'s sixth
+      named skip becomes a real check (no ladder notice at all once the sound exists, exactly as D-113
+      predicted), and `alerts.mjs`'s level-2 assertions, written around a rung 2 that always clamped
 - [ ] D17-C1 independent review — **not the implementer** (rule 2)
 - [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
       build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,
       which change meaning the moment the clamp stops happening
 - [ ] D17-C3 owner checks: **re-test M7 run 1's unexplained first-beep miss** (SD-11 assigns this to
-      this day), and whether the sound is gentle enough at the default volume
+      this day), and whether the sound is gentle enough at the default volume. **Redesigned after the
+      implementer showed the check as first written could not answer its own question** — M7 run 2
+      varied duration, fade, pitch and gap at once, so two experiments now vary one thing each and
+      record *which position* in the run was missed, not how many (AUDIO_SPEC §6)
+- [ ] D17-C5 the tone selector and volume slider. `prefs.sound.tone` and `prefs.sound.volume` have
+      existed since Day 03 and are reachable from **no UI** — a gap that predates today but which the
+      new sample button makes visible: the user can hear the chime and has no way to choose the bell
 
 > **What Day 17 dissolves rather than patches.** `"sound"` has been absent from every shipped channel
 > set since Day 03, and that single fact is behind three Day 16 defects: B-015 (the ladder notice

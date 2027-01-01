@@ -25,6 +25,7 @@ import {
   overlayLabels,
 } from "./adapters/overlay";
 import { createOverlayLifecycle, OVERLAY_TTL_ALARM } from "./adapters/overlayLifecycle";
+import { createOffscreenAudio, soundChannelAvailable, supportsOffscreen } from "./adapters/sound";
 import { chromeTabFocus, chromeTabs, chromeWindowsPort } from "./adapters/tabs";
 import { createBoot, writeBootMarker } from "./boot";
 import { runDeleteAll } from "./engine/deleteAllFlow";
@@ -137,9 +138,9 @@ const boot = createBoot({
       observeContext: () => observeCache.get(),
       clock: systemClock,
       newId: () => crypto.randomUUID(),
-      // ALERT_SPEC §2. The ceiling is left at the default, `DELIVERABLE_LEVEL_TODAY`:
-      // this build has no sound (Day 17) and no overlay (Day 16), so level 1 is the
-      // most it can perform, and `maxAlertLevel` here is the one line those days change.
+      // ALERT_SPEC §2. The ceiling is left at the default, `DELIVERABLE_LEVEL_TODAY`;
+      // what this build can actually perform is the *set* below, not an integer, and as of
+      // Day 17 the set can reach every rung: `notification`, `sound` and `overlay`.
       decideAlert,
       // ADR-0009: the set, computed per decision, not an integer ceiling.
       deliverableChannels,
@@ -190,6 +191,30 @@ const boot = createBoot({
   now: () => systemClock.now(),
 });
 
+/**
+ * FEASIBILITY item 10 / known gap 4: `createDocument` behind a single in-flight promise,
+ * so two concurrent level-2 deliveries make **one** call. The reason is
+ * `AUDIO_PLAYBACK` and there is no other (AUDIO_SPEC §5) — `fb/chrome-call-args` refuses
+ * any other reason and any non-literal argument, so that limit is checked and not just
+ * written down.
+ *
+ * `url` is `chrome.runtime.getURL`, which is both what Chrome wants and what keeps a URL
+ * literal out of the bundle: the build verifier rejects those.
+ */
+const soundAdapter = createOffscreenAudio({
+  createDocument: () =>
+    chrome.offscreen.createDocument({
+      url: chrome.runtime.getURL("offscreen.html"),
+      reasons: ["AUDIO_PLAYBACK"],
+      justification: "Plays the check-in sound for a level-2 reminder (FR-I9).",
+    }),
+  // The document is the only context that reads this message; the side panel and the
+  // options page are forbidden `onMessage` by lint (API_CONTRACTS §1), and the worker does
+  // not receive its own `sendMessage`.
+  send: (message: unknown) => chrome.runtime.sendMessage(message),
+  prefs: () => currentPrefs().then((p) => p.sound),
+});
+
 const effectPorts: EffectPorts = {
   ...chromeEffectPorts({
     persistAcrossSessions: supportsPersistAcrossSessions(navigator.userAgent),
@@ -226,6 +251,17 @@ const effectPorts: EffectPorts = {
       return shown.ok ? { ok: true } : { ok: false, refusal: shown.refusal };
     },
   },
+  /**
+   * AUDIO_SPEC §4: the level-2 sound, driven by the **effect runner** for the same reason
+   * the overlay is — its outcome has to reach `deliveredVia`, and only the delivery knows
+   * what that outcome was (D-088, D-093).
+   *
+   * Everything core cannot hold is resolved below: the tone and the volume come from
+   * preferences read at the moment of delivery, and the offscreen document is created
+   * behind the in-flight guard. A refusal is a *result*; nothing here throws for a reason
+   * the adapter can name.
+   */
+  sound: soundAdapter,
 };
 
 /**
@@ -374,6 +410,16 @@ const responder = createResponder({
  */
 let hostGrant: { host: string; allowed: boolean } | null = null;
 let overlayPrefs: Preferences["overlay"] = defaultPreferences().overlay;
+/**
+ * AUDIO_SPEC §4: the sound's availability is knowable **without a page** — the preference,
+ * and whether the offscreen API is there — which is exactly why sound is never
+ * "undetermined" in B-022's sense and `undeterminedChannels()` gains nothing from this day.
+ * Kept current here for the same reason `overlayPrefs` is: `deliverableChannels()` is
+ * called synchronously and `prefs.get` is not.
+ */
+let soundPrefs: Preferences["sound"] = defaultPreferences().sound;
+/** Constant for the life of the worker: the browser does not change version under us. */
+const offscreenSupported = supportsOffscreen(navigator.userAgent);
 let hardenedNow = false;
 let lastObservation: Observation | null = null;
 
@@ -421,11 +467,15 @@ async function refreshHostGrant(host: string): Promise<void> {
   hostGrant = { host, allowed };
 }
 
+/**
+ * Re-reads the preference-backed channel facts. Named for the overlay because that is what
+ * it was written for; `prefs.sound` is read here too, because the one event that can change
+ * either — a write to preferences — is the same event (see `storage.local.onChanged` below).
+ */
 async function refreshOverlayFacts(): Promise<void> {
-  overlayPrefs = await currentPrefs().then(
-    (p) => p.overlay,
-    () => defaultPreferences().overlay,
-  );
+  const prefs = await currentPrefs().catch(() => defaultPreferences());
+  overlayPrefs = prefs.overlay;
+  soundPrefs = prefs.sound;
   await refreshHostGrant(lastObservation?.host ?? "");
 }
 
@@ -434,11 +484,21 @@ const BASE_CHANNELS: readonly DeliveryChannel[] = ["badge", "panel", "notificati
 
 /**
  * The deliverable channel set for the intervention being decided right now (ADR-0009).
- * `sound` is Day 17, so level 2 clamps and says so; `overlay` is in the set exactly when
- * all four of OVERLAY_SPEC §2's conditions hold.
+ * `sound` is in the set when the preference is on and the offscreen API is there
+ * (AUDIO_SPEC §4); `overlay` is in it exactly when all four of OVERLAY_SPEC §2's conditions
+ * hold.
+ *
+ * **Day 17 closes the hole at rung 2.** `"sound"` had been absent from every shipped set
+ * since Day 03, which is the single fact behind B-015/D-098, B-022/D-105 and D-109: with
+ * nothing able to deliver rung 2, Strict's ladder had a *hole* rather than a cap, the
+ * session-start notice fired for every Strict session, and `overlay_disabled` was
+ * unreachable so D-096 was inert the day it was ruled. With the sound real and the overlay
+ * on, nothing is missing, no ladder notice is raised at session start, and
+ * `overlay_disabled` becomes reachable by design.
  */
 function deliverableChannels(): DeliverableChannels {
   const channels = new Set<DeliveryChannel>(BASE_CHANNELS);
+  if (soundChannelAvailable({ enabled: soundPrefs.enabled, offscreenSupported })) channels.add("sound");
   const obs = lastObservation;
   const host = obs?.host ?? "";
   const grant = hostGrant;

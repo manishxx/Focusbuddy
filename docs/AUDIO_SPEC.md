@@ -151,9 +151,23 @@ facts and `deliveredVia` must not blur them.
 > adds a looping or repeating sound, that day reopens this paragraph and ADR-0011 with it.
 
 Mute (ADR-0010) suppresses the sound, as it suppresses the overlay. `prefs.sound.enabled`
-false removes `"sound"` from the channel set, which makes level 2 clamp with a notice — and
-*that* notice is now the actionable kind, because turning the sound back on is something the
-user can do.
+false removes `"sound"` from the channel set, which makes level 2 clamp with a notice.
+
+> **Correction, made during implementation (D-114, D-115).** This paragraph first ended
+> "*and that notice is now the actionable kind, because turning the sound back on is something
+> the user can do*" — asserting a consequence while leaving the thing that produces it
+> untouched. The implementer found it: nothing in the repository made that notice actionable.
+> `notice.alert_channel_unavailable` reads **"Check-in sounds aren't in this version yet"**,
+> and from today the only way the sound is missing is that the user switched it off — so the
+> sentence does not merely fail to help them, it tells them something false about their own
+> setting. `sound_disabled` is added, and `alert_channel_unavailable` is **retired**, because
+> after today no path can raise it truthfully.
+>
+> And the consequence I had not followed through: **D-098's branch ordering expires with it.**
+> It ordered overlay before sound on the grounds that the sound's sentence was the
+> non-actionable one. With both actionable that reason is void, so the rule is restated —
+> **the sentence names the highest rung the user has given up** — which gives the same order
+> for a reason that does not depend on any channel being unimplemented.
 
 **Sound is never "undetermined"** in B-022's sense. Its availability is knowable without a
 page: the preference, plus whether the offscreen API is there. Only the overlay has a
@@ -198,9 +212,31 @@ per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains not
 >
 > Two owner checks, then, and SD-11 assigns the first to this day:
 >
-> 1. **Re-test the first-beep miss.** M7 run 1's owner heard 1 of 3; run 2's heard 6 of 6. The
->    difference is attributed to the envelope, but run 1's misses are recorded as *unexplained*
->    (U) — perceptual blending or audio-device warm-up. If it is warm-up, SD-11's envelope does
->    not fix it, and the one that goes unheard is a session's **first** check-in: the worst one
->    to lose, and exactly where this product earns or loses somebody's trust.
+> 1. **Re-test the first-beep miss — and M7 cannot be the design of the re-test.** Run 1's
+>    owner heard 1 of 3, run 2's heard 6 of 6, and **run 2 changed duration, fade, pitch and
+>    gap all at once**: four variables, one result, which is why the misses are still marked U
+>    and why simply re-running run 2 would settle nothing. The implementer pointed this out
+>    about the check as first written here, and it was right. Two experiments, varying one
+>    thing, **recording which position in the run was missed rather than how many** — "1 of 3"
+>    is the datum that cannot be interpreted:
+>
+>    - **a.** Six tones, rising pitch, 2 s apart, **after at least a minute of silence**. This
+>      isolates warm-up: first missed and the rest heard means warm-up.
+>    - **b.** Six tones, **one pitch**, 2 s apart. This isolates blending at the gap SD-11
+>      chose: later ones missed means the gap alone is not enough.
+>
+>    **A new reading of the old data, which nobody had drawn:** run 1 was one pitch, 1 s apart,
+>    and 1 of 3 was heard. Warm-up predicts losing the *first* and keeping the rest; blending
+>    predicts keeping the first and losing what follows. Run 1's own numbers fit blending, so
+>    the envelope probably did fix it. Three trials is not proof, but it is a reason to expect
+>    experiment (a) to come back clean.
+>
+>    **The mitigation, if it does turn out to be warm-up, is already in the recipes**: every
+>    tone starts at exactly zero gain and rises over 20–180 ms, so a device that is still
+>    waking loses silence rather than tone. Lengthening `fadeInSec` stays inside SD-11 and is a
+>    one-number fix. **Pre-warming with a silent priming tone is refused**: a zero-gain
+>    oscillator still counts as audio for Chrome's 30-second rule, so priming early enough to
+>    matter would keep the offscreen document alive between check-ins — a persistent background
+>    page by another name, which §3 refuses on purpose.
+>
 > 2. **Is it gentle enough** for the person it is aimed at, at the default volume.

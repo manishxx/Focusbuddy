@@ -349,6 +349,16 @@ function alertFor(st: ActiveState, ctx: Ctx): { state: ActiveState; effects: Eff
       // refused per page — is never waiting on two `executeScript` round trips. The one
       // `confirm` for this intervention is queued by whichever of the two runs last; the
       // effect runner owns that, because only it knows what the other effect did.
+      // AUDIO_SPEC §4: rung 2 is the notification **plus** the sound, so the sound is a
+      // second delivery effect for exactly the same reason the overlay is one (D-093) — its
+      // outcome has to reach `deliveredVia`, and only the shell knows what it was. It
+      // follows `DeliverAlert` so the notification, which is fast and cannot be refused per
+      // page, never waits on a document that may have to be created first.
+      //
+      // `RUNG_CHANNELS` is not cumulative (ADR-0009, `alert.ts`): rung 3 names the overlay
+      // and not the sound, so a level-3 check-in emits no `PlaySound`. That is deliberate
+      // and recorded there, not an omission here.
+      ...(decision.level === 2 ? [{ type: "PlaySound" as const, interventionId: decision.interventionId }] : []),
       ...(decision.level === 3
         ? [
             {

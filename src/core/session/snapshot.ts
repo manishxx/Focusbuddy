@@ -32,15 +32,23 @@ export function statusOf(state: ActiveState): SnapshotStatus {
 
 export type NoticeCode =
   | "notifications_unavailable"
-  /**
-   * D-067: the decided level was above what this build can deliver, so the check-in was
-   * delivered at the highest level that exists and the user is told. Raised by the
-   * shell, which is what knows which channels there are (ALERT_SPEC §0, §3).
-   */
-  | "alert_channel_unavailable"
   | "overlay_permission_missing"
   | "overlay_unavailable_page"
+  /**
+   * D-094/D-098: the decided level was above what this build could deliver, so the
+   * check-in went out at the highest rung that works and the user is told which channel
+   * they had switched off. Raised by the shell, which is what knows which channels there
+   * are (ALERT_SPEC §0, §3).
+   *
+   * Both of these name something the user can change, which is what makes them worth a
+   * sentence at all. D-114 retired `alert_channel_unavailable` — "Check-in sounds aren't
+   * in this version yet" — on the day the sound shipped: after Day 17 the only way the
+   * sound is missing is that the user turned it off, so the old sentence could no longer
+   * be raised truthfully on any path, and a code the panel renders that nothing can
+   * honestly raise is the disease B-015 and D-094 are about.
+   */
   | "overlay_disabled"
+  | "sound_disabled"
   | "storage_error"
   | "prefs_reset"
   | "safe_mode";

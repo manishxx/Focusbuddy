@@ -294,6 +294,30 @@ export type Effect =
        */
       taskLabel: string;
     }
+  /**
+   * The level-2 check-in sound (AUDIO_SPEC §4, FR-I9, ADR-0012), emitted with
+   * `DeliverAlert` for a level-2 decision and never on its own.
+   *
+   * **It is an effect with an outcome**, folded into the one `confirm`, for the same reason
+   * `ShowOverlay` is (D-093, D-088): a sound Chrome refused and a sound that played are
+   * different facts, and `deliveredVia` must not blur them. ADR-0009's rung 2 names
+   * `"sound"` and nothing else, so a level-2 record whose `deliveredVia` omits it says, to
+   * anyone reading it later, exactly what was missing.
+   *
+   * **It carries only the intervention's id.** Not the tone, not the volume: those are
+   * preferences, and the shell reads them at the moment of delivery (ADR-0007). Not a tab,
+   * because a sound has nothing to do with a page — which is also why sound is never
+   * "undetermined" in B-022's sense, and why `undeterminedChannels()` keeps its narrow rule.
+   *
+   * **And nothing takes it down again.** A sound is fire-and-forget: it ends by itself in
+   * under a second, so there is no state observer reconciling it, no `removeStale`
+   * analogue, nothing asking "does the state say there should be a sound". ADR-0011 exists
+   * because the overlay's on-screen *persistence* was reconciled against `pending` — which
+   * means "a delivery was attempted", never "the user has not answered yet" — and it cost
+   * Day 16 its merge. The overlay needed reconciling because it persists; the sound does
+   * not. If a later day adds a looping or repeating sound, that day reopens this paragraph.
+   */
+  | { type: "PlaySound"; interventionId: string }
   | { type: "RecordIntervention"; record: InterventionRecord }
   /**
    * A notice for the next snapshot (API_CONTRACTS §6). The engine holds the notice list

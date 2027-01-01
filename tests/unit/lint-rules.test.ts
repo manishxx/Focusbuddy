@@ -504,6 +504,101 @@ const BAD: Case[] = [
     `export const C = () => <form action={\`https://x.example/f\`} />;`,
     "no-restricted-syntax",
   ],
+  // ---- fb/no-audio-capture: no microphone, on any path (AUDIO_SPEC §5, ADR-0012). ----
+  // The offscreen document is where an `AudioContext` now lives, so it is the place where
+  // a capture call would look least out of place. It is banned there first.
+  [
+    "getUserMedia in the offscreen document",
+    OFFSCREEN,
+    `export async function listen() {\n  return navigator.mediaDevices.getUserMedia({ audio: true });\n}`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "getUserMedia in the shell",
+    SHELL,
+    `export async function listen() {\n  return navigator.mediaDevices.getUserMedia({ audio: true });\n}`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "getUserMedia in core",
+    CORE,
+    `export const grab = (n: { getUserMedia: () => void }) => n.getUserMedia();`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "getUserMedia in the UI",
+    UI,
+    `export const C = () => <button onClick={() => void navigator.mediaDevices.getUserMedia({ audio: true })}>x</button>;`,
+    "fb/no-audio-capture",
+  ],
+  // The object is the part an author can vary; the name is the part the API forces on them.
+  [
+    "mediaDevices destructured away from navigator",
+    OFFSCREEN,
+    `const { mediaDevices } = navigator;\nexport const m = mediaDevices;`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "getUserMedia reached with a computed string key",
+    OFFSCREEN,
+    `export const grab = (n: Record<string, () => void>) => n["getUserMedia"]?.();`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "getUserMedia named in a template literal",
+    OFFSCREEN,
+    `export const name = \`getUserMedia\`;`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "legacy webkitGetUserMedia",
+    OFFSCREEN,
+    `export const grab = (n: { webkitGetUserMedia: () => void }) => n.webkitGetUserMedia();`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "MediaRecorder, which exists only to consume a captured stream",
+    OFFSCREEN,
+    `export const rec = (s: unknown) => new MediaRecorder(s as MediaStream);`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "createMediaStreamSource on an AudioContext",
+    OFFSCREEN,
+    `export const tap = (c: AudioContext, s: MediaStream) => c.createMediaStreamSource(s);`,
+    "fb/no-audio-capture",
+  ],
+  [
+    "chrome.tabCapture",
+    SHELL,
+    `export const grab = () => chrome.tabCapture.capture({ audio: true }, () => undefined);`,
+    "fb/no-audio-capture",
+  ],
+  // ---- fb/chrome-call-args: the offscreen document's reason is AUDIO_PLAYBACK alone. ----
+  [
+    "offscreen document created for a reason other than AUDIO_PLAYBACK",
+    SHELL,
+    `export const make = () =>\n  chrome.offscreen.createDocument({\n    url: chrome.runtime.getURL("offscreen.html"),\n    reasons: ["USER_MEDIA"],\n    justification: "x",\n  });`,
+    "fb/chrome-call-args",
+  ],
+  [
+    "offscreen document created with an extra reason alongside AUDIO_PLAYBACK",
+    SHELL,
+    `export const make = () =>\n  chrome.offscreen.createDocument({\n    url: chrome.runtime.getURL("offscreen.html"),\n    reasons: ["AUDIO_PLAYBACK", "BLOBS"],\n    justification: "x",\n  });`,
+    "fb/chrome-call-args",
+  ],
+  [
+    "offscreen document created with a reason held in a variable",
+    SHELL,
+    `const reasons = ["AUDIO_PLAYBACK"];\nexport const make = () =>\n  chrome.offscreen.createDocument({\n    url: chrome.runtime.getURL("offscreen.html"),\n    reasons,\n    justification: "x",\n  });`,
+    "fb/chrome-call-args",
+  ],
+  [
+    "offscreen document pointed at a remote URL",
+    SHELL,
+    `export const make = () =>\n  chrome.offscreen.createDocument({\n    url: "https://x.example/o.html",\n    reasons: ["AUDIO_PLAYBACK"],\n    justification: "x",\n  });`,
+    "fb/chrome-call-args",
+  ],
 ];
 
 const GOOD: [name: string, file: string, code: string][] = [
