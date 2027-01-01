@@ -39,3 +39,17 @@ route. So:
 
 This rule exists because the architect broke it repeatedly before an implementer pointed it
 out (D-089).
+
+## Staging while others are working
+
+`git add -A` is the same fault on the commit side, and the architect committed another agent's
+half-finished `tests/e2e/overlay.mjs` with it on Day 17 (D-125). While parallel work is in flight:
+
+- stage **only your own paths**: `git add <paths>`, never `-A` or `.`;
+- before committing, run `git status --short` and account for **every** line of it — a modified
+  file you did not touch is somebody else's work in progress, not something to sweep up;
+- `git add -A` is for a tree nobody else is in.
+
+A commit is a claim about its own contents. One that says `docs(...)` and carries a partially
+retargeted test suite is a false claim, even when nothing is lost and the branch tip ends up
+correct.
