@@ -233,8 +233,14 @@ per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains not
    notice is raised at session start at all, and no diag code either. *(This is the
    assertion the Day 16 implementer already wrote as "Day 17's shape"; it passes today and
    must still pass when the sound is real.)*
-6. The offscreen document is created with reason `AUDIO_PLAYBACK`, is closed when idle, and
-   a second concurrent delivery does not fail on "already exists".
+6. The offscreen document is created with reason `AUDIO_PLAYBACK`, and a second concurrent
+   delivery does not fail on "already exists". *(This criterion first read "is closed when
+   idle" as though the product closed it. It does not, and nothing in the repository
+   asserts it: **Chrome** closes the document after ~30 s without audio, §3's whole point,
+   and the product's only obligation is to assume it may already be gone. Corrected after
+   the independent review named it as stated-but-unmeasured. The in-flight guard's
+   `finally` clear is what makes the product survive that close, and control D2 —
+   caching the creation promise for the worker's life — fails the test that pins it.)*
 
 > **The limit, and it is not a new observation — Day 2 wrote it down.** FEASIBILITY M7 ends
 > with the sentence **"`ok: true` from the audio API does not prove the user heard it"**, and
