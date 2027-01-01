@@ -133,12 +133,16 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       `ShowOverlay` is (D-093, D-088). **It must not be reconciled against state** — a sound is
       fire-and-forget and has no presence to reconcile, which is the whole of ADR-0011 read backwards
 - [x] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
+- [ ] D17-B8 **D-119** — retire `ladderCapped`. After D-117 it has no call site in `src/`, because the
+      gate reads `missing`, which is its question with the undetermined channels already subtracted —
+      and doing that subtraction inside the gate rather than after it is what closes the one-step gap
+      **B-024 actually lived in**
 - [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
       also settles B-019 and is the only way B-024's fix gets evidence (D-110)
 - [x] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
       `ladderNotice` restated on "the sentence names the highest rung the user has given up". Raised by
       the implementer, which found that Day 17 turns a true-but-useless sentence into a **false** one
-- [ ] D17-B7 **D-117** — `ladderCapped` becomes "is any rung of this mode's ladder undeliverable",
+- [x] D17-B7 **D-117** — `ladderCapped` becomes "is any rung of this mode's ladder undeliverable",
       the same fact the selection already uses. The D-109 fix proper: found because the implementer
       wrote the sound-off test at session start, watched it fail, and reported the failure as the
       product's rather than the test's. **Gentle must stay silent** (D-102 is my own earlier error of

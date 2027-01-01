@@ -19,7 +19,7 @@ import { createResponder } from "../../../src/shell/messaging/respond";
 import { createRouter } from "../../../src/shell/messaging/router";
 import { runMuteAndPause, SHORTCUT_NOTIFICATION_ID } from "../../../src/shell/messaging/shortcut";
 import type { ActiveState, InterventionRecord } from "../../../src/core/types";
-import { ALL_CHANNELS, DAY15_CHANNELS, DAY16_CHANNELS } from "../policy/helpers";
+import { ALL_CHANNELS, chans, DAY15_CHANNELS, DAY16_CHANNELS, WITHOUT_OVERLAY } from "../policy/helpers";
 import {
   command,
   engineFor,
@@ -373,43 +373,94 @@ describe("§0 / D-067 the clamp is visible", () => {
     expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
   });
 
-  it("a build with the overlay and no sound raises nothing at session start: the top rung is reachable", async () => {
-    // ADR-0009 keeps `ladderCapped` about the **top rung**. This set reaches level 3, so the
-    // ladder is not capped at session start even though its level 2 will clamp — which is
-    // why this case needs the second, clamp-driven raise site below (D-087).
+  it("a build with the overlay and no sound speaks at session start: a hole is a hole (D-117)", async () => {
+    // **The assertion this test used to make the other way round, and the fix D-117 is.**
     //
-    // The sound is off as well as absent, so the silence here is `ladderCapped`'s doing and
-    // not the preference's: with the preference on there would be nothing to raise anyway,
-    // and the test would pass without touching what it is about.
+    // `ladderCapped` asked about the top rung alone, so this set — overlay yes, sound no —
+    // was "not capped" and nothing was said until the rung-2 clamp had already delivered a
+    // check-in without its sound. Meanwhile a user with the overlay off was told before
+    // their first check-in. D-115 had already given `ladderNotice` a rule that weighs every
+    // rung given up; the gate weighed only the top, and two questions about one ladder
+    // cannot be answered over different rungs.
+    //
+    // So this user is now told at session start, like the other one. `drift` is called to
+    // show it does not depend on a check-in, not because it is needed.
     const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict", { soundOff: true });
     await drift(r);
-    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
+    expect(r.snapshot()?.notices.map((n) => n.code)).toContain("sound_disabled");
   });
 
   /**
-   * **D-087.** This is the assertion that was pinned the wrong way round and is now flipped.
+  /**
+   * **D-087, and what D-117 left of it.**
    *
    * ALERT_SPEC §3 has said since Day 15 that the shell raises the ladder notice on a clamp,
-   * and nothing ever did: the single raise site asked `ladderCapped`, which is about the top
-   * rung only. With a set that has the overlay and no sound a Strict user gets notification
-   * → notification → overlay, `ladderCapped` is false throughout, and the middle check-in —
-   * the one that decided level 2 and delivered level 1 — went unexplained.
+   * and for a long time nothing did: the single raise site asked `ladderCapped`, which was
+   * about the top rung only, so a clamp at rung 2 went unexplained. D-087 added this second
+   * site to fix that.
+   *
+   * With D-117 the session-start site now covers the rung-2 hole as well, and gets there
+   * first — so for the **sound** this site is no longer the one that speaks. It is still
+   * reachable, and for a reason specific to the overlay: the overlay's availability is a
+   * per-page fact, so at session start it is *undetermined* and subtracted from the gate
+   * (D-105). Nothing is said then; a level-3 decision later clamps on a real observation and
+   * this site says why. The sound is never undetermined (B-022's narrow rule), so for the
+   * sound the session-start site always wins.
+   *
+   * Both halves are asserted below, because "the clamp still speaks" and "it no longer
+   * needs to for the sound" are two facts and the second is the change.
    */
-  it("a clamped delivery raises the notice, where the session-start check never would", async () => {
+  it("the clamp site speaks for the overlay, where session start could not (D-105, D-117)", async () => {
+    // The overlay is undetermined at session start, so the gate is silent there; the clamp
+    // at rung 3 is downstream of a real observation and names it.
+    const r = await rig(
+      {
+        deliverableChannels: () => WITHOUT_OVERLAY,
+        undeterminedChannels: () => chans("overlay"),
+      },
+      "strict",
+    );
+    await drift(r);
+    expect(
+      r.snapshot()?.notices.map((n) => n.code),
+      "not yet asked is not a rung given up",
+    ).not.toContain("overlay_disabled");
+    for (let i = 0; i < 2; i += 1) {
+      r.h.clock.advance(6 * MINUTE);
+      expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
+      await r.drain();
+    }
+    expect(
+      (await r.records()).map((x) => x.level),
+      "rung 3 was decided and clamped to 2",
+    ).toEqual([1, 2, 2]);
+    expect(
+      r.snapshot()?.notices.map((n) => n.code),
+      "the check-in that did not escalate must say why",
+    ).toContain("overlay_disabled");
+  });
+
+  it("and for the sound the session-start site gets there first (D-101, D-117)", async () => {
+    // The same build as the test above this block, carried one check-in further: the
+    // sentence was already raised before any drift, so the rung-2 clamp adds nothing. D-101
+    // is what makes that a silence rather than a second copy.
     const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict", { soundOff: true });
     await drift(r);
-    // The first alert is level 1, decided and delivered: no clamp, and nothing to say.
-    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
-    // The repeat decides level 2, which names the sound this set has not, and is delivered
-    // at level 1 with `clampedFrom: 2`.
+    const at = r.snapshot()?.notices.find((n) => n.code === "sound_disabled")?.at;
+    expect(at, "said at session start, before the first check-in").toBeDefined();
     r.h.clock.advance(6 * MINUTE);
     expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
     await r.drain();
     expect((await r.records()).map((x) => x.level)).toEqual([1, 1]);
+    const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(
-      r.snapshot()?.notices.map((n) => n.code),
-      "the check-in that did not escalate must say why",
-    ).toContain("sound_disabled");
+      codes.filter((c) => c === "sound_disabled"),
+      "one ladder, one sentence",
+    ).toHaveLength(1);
+    expect(
+      r.snapshot()?.notices.find((n) => n.code === "sound_disabled")?.at,
+      "and the earlier instant is the one that stands",
+    ).toBe(at);
   });
 
   it("an unclamped delivery raises nothing: the notice follows the clamp and not the alert", async () => {

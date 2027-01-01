@@ -292,6 +292,8 @@ describe("D-115: the sentence names the highest rung given up", () => {
     soundEnabled: boolean;
     /** Defaults to the set `deliverableChannels()` really returns for those preferences. */
     channels?: DeliverableChannels;
+    /** D-105: the channels this shell has not been able to ask about yet. */
+    undetermined?: DeliverableChannels;
   }): Promise<{ codes: string[]; diag: string[] }> {
     const h = await harness();
     const current = (await h.repos.prefs.get()).prefs;
@@ -315,7 +317,11 @@ describe("D-115: the sentence names the highest rung given up", () => {
         ...(options.overlayEnabled ? (["overlay"] as const) : []),
       ]);
     const ports = fakePorts([], fakeOverlay(), fakeSound());
-    const engine = engineFor(h, ports, { deliverableChannels: () => channels });
+    const unknown = options.undetermined;
+    const engine = engineFor(h, ports, {
+      deliverableChannels: () => channels,
+      ...(unknown !== undefined && { undeterminedChannels: () => unknown }),
+    });
     const reply = await engine.enqueue(
       command("session.start", { draft: { ...startDraft.draft, mode: "strict", nextStep: "Outline section 2" } }),
     );
@@ -333,36 +339,29 @@ describe("D-115: the sentence names the highest rung given up", () => {
     expect(r.codes, "rung 2 is not missing anything: the sound is on").not.toContain("sound_disabled");
   });
 
-  it("overlay on, sound off → `sound_disabled`, but at the clamp and not at session start (D-109)", async () => {
-    // **The shape that is not symmetrical, and the reason D-109 is still open.**
+  it("overlay on, sound off → `sound_disabled`, at session start (D-117)", async () => {
+    // **The asymmetry this test was written to record, now fixed.**
     //
-    // The session-start site is gated on `ladderCapped`, which ADR-0009 keeps about the
-    // **top rung only**. With the overlay on, rung 3 is deliverable, so the ladder is not
-    // "capped" even though rung 2 is a hole — and nothing is said at session start. The
-    // sentence arrives from the clamp site instead, when the repeat that decided rung 2 is
-    // delivered as rung 1 (D-087).
-    //
-    // So this user is told later than the overlay-off user, who hears before their first
-    // check-in. That asymmetry is exactly what D-109 describes — `ladderCapped` conflating
-    // "the top rung is unreachable" with "some rung is unreachable" — and AUDIO_SPEC §1 is
-    // explicit that Day 17 **dissolves** it by making the ladder whole rather than by
-    // patching `ladderCapped`. It is dissolved only for a user who leaves the sound on; for
-    // one who turns it off, the hole is back and so is the late notice.
-    const quiet = await atStart({ overlayEnabled: true, soundEnabled: false });
-    expect(quiet.codes, "rung 3 is reachable, so `ladderCapped` is false and nothing is said yet").not.toContain(
-      "sound_disabled",
-    );
+    // As first written it asserted the opposite: that this user heard nothing at session
+    // start and was told only at the clamp, after a check-in had already arrived without
+    // its sound. That was real — the session-start gate was `ladderCapped`, which asked
+    // about the **top rung alone**, and with the overlay on rung 3 was reachable, so a hole
+    // at rung 2 did not count. The overlay-off user was warned before their first check-in
+    // and this one only after. D-117 made the gate ask about every rung, and both users are
+    // now told at the same moment.
+    const r = await atStart({ overlayEnabled: true, soundEnabled: false });
+    expect(r.codes).toContain("sound_disabled");
+    expect(r.codes, "the overlay is on, so 'turned off' would be a lie for it").not.toContain("overlay_disabled");
 
-    const r = await rig({ ok: true }, DAY16_CHANNELS, false);
-    await driftToLevelTwo(r);
+    // And it still says it at the clamp's own site when that is the only voice — the
+    // sentence moved earlier, it did not move elsewhere.
+    const clamped = await rig({ ok: true }, DAY16_CHANNELS, false);
+    await driftToLevelTwo(clamped);
     expect(
-      (await r.records()).map((x) => x.level),
+      (await clamped.records()).map((x) => x.level),
       "rung 2 was decided and clamped to rung 1",
     ).toEqual([1, 1]);
-    expect(r.notices()).toContain("sound_disabled");
-    expect(r.notices(), "the overlay is on in the set, so 'turned off' would be a lie").not.toContain(
-      "overlay_disabled",
-    );
+    expect(clamped.notices()).toContain("sound_disabled");
   });
 
   it("both off → `overlay_disabled` alone: one ladder, one sentence (D-094, D-101)", async () => {
@@ -374,7 +373,7 @@ describe("D-115: the sentence names the highest rung given up", () => {
     expect(r.codes.filter((c) => c === "overlay_disabled")).toHaveLength(1);
   });
 
-  it("both on → NO notice and NO diag code at session start", async () => {
+  it("both on → NO notice and NO diag code at session start (D-117 made this bite)", async () => {
     const r = await atStart({ overlayEnabled: true, soundEnabled: true });
     expect(r.codes, "nothing is missing, so nothing is said").not.toContain("overlay_disabled");
     expect(r.codes).not.toContain("sound_disabled");
@@ -386,12 +385,18 @@ describe("D-115: the sentence names the highest rung given up", () => {
     // **Day 17's shape, and the acceptance for the whole day** — asserted at the rung that
     // the sound is actually about.
     //
-    // The test above it, at session start, is the shape Day 16 wrote and it passes whether
-    // or not the sound is in the set: with the overlay on, `ladderCapped` is false, the
-    // session-start site never runs, and the absence of a notice says nothing about the
-    // sound (D-109 again). Found by running this block's own negative control, which the
-    // session-start version did not fail. It is kept because the session-start silence is
-    // still worth pinning, and this one is the test that bites.
+    // **Why there are two of these, and what changed between them.** When this was written
+    // the session-start version passed whether or not the sound was in the set: the gate was
+    // `ladderCapped`, which asked about the top rung alone, so with the overlay on it never
+    // ran and the absence of a notice said nothing about the sound. Its first negative
+    // control came back `5 passed | 12 skipped`, biting nothing — which is how the vacuity
+    // was found, and this test is what was written to replace it.
+    //
+    // D-117 then fixed the gate, and the session-start version bites too: with the sound out
+    // of the set it now fails on `E_SOUND_CHANNEL_ABSENT`. So the vacuity turned out to be a
+    // *symptom* of the gate bug rather than only a badly written assertion — the test could
+    // not bite because the code it was about was not being consulted. Both are kept: that
+    // one covers the gate, this one covers the rung.
     //
     // Here the ladder is actually walked to rung 2. With the sound in the set there is no
     // clamp, so no sentence and no recorded claim of a gap; take the sound out and rung 2
@@ -409,6 +414,41 @@ describe("D-115: the sentence names the highest rung given up", () => {
     // would be a recorded claim that a channel was missing from a build that has it.
     expect(await r.diag()).not.toContain("E_SOUND_CHANNEL_ABSENT");
     expect(await r.diag()).not.toContain("E_OVERLAY_CHANNEL_ABSENT");
+  });
+
+  it("an undetermined overlay does not open the gate (D-105, and B-024 from the other side)", async () => {
+    // **The narrowing D-117 had to keep.** The gate is now "is any rung missing a channel",
+    // which opens in more cases than "is the top rung unreachable" did — so the subtraction
+    // of channels nobody has asked about yet has to happen *inside* it, not after.
+    //
+    // At session start there is no observation, so the overlay's per-page facts are
+    // unknown. An unknown channel must not become a rung the user is told they gave up:
+    // that would be B-024 approached from the other side, reporting "not yet asked" as
+    // "not deliverable" — and on a ladder whose other rungs are fine it would be the only
+    // thing said, so the user would be told their overlay was off when nobody had looked.
+    const r = await atStart({
+      overlayEnabled: true,
+      soundEnabled: true,
+      channels: new Set(["badge", "panel", "notification", "sound"] as const),
+      undetermined: new Set(["overlay"] as const),
+    });
+    expect(r.codes, "nothing has been established, so nothing is claimed").not.toContain("overlay_disabled");
+    expect(r.codes).not.toContain("sound_disabled");
+    expect(r.diag, "and no recorded claim either").not.toContain("E_OVERLAY_CHANNEL_ABSENT");
+  });
+
+  it("but an overlay that really is absent still opens it", async () => {
+    // The control for the test above, and the reason the fix is a subtraction of the
+    // *undetermined* set rather than of the overlay: same build, same preference, the
+    // overlay's availability determined and the answer no. The preference is on, so there
+    // is no true sentence — and the diag code is the trace.
+    const r = await atStart({
+      overlayEnabled: true,
+      soundEnabled: true,
+      channels: new Set(["badge", "panel", "notification", "sound"] as const),
+      undetermined: new Set(),
+    });
+    expect(r.diag).toContain("E_OVERLAY_CHANNEL_ABSENT");
   });
 
   it("sound missing from the set with the preference ON is a diag code, not a sentence", async () => {

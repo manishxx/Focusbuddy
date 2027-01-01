@@ -291,26 +291,55 @@ export function deliverableLevel(
 }
 
 /**
- * True when the mode's ladder cannot reach its top rung with the channels the shell can
- * deliver — a Strict session on a build with no overlay.
+ * Every rung this mode's ladder can reach, bottom to top.
  *
- * ADR-0009 keeps this function's job and only changes what it asks: the **top rung**, and
- * nothing below it. With `{badge, panel, notification, overlay}` a Strict ladder reaches
- * level 3, so this is false even though that ladder's level 2 will clamp. The clamp is
- * what `clampedFrom` is for; this is about a rung that can never be reached at all.
+ * Gentle and Adaptive answer `[1]`: `decidedLevel` returns 1 for any mode but Strict, so
+ * their ladder is the notification and nothing else. Strict answers `[1, 2, 3]`.
  *
- * ALERT_SPEC ties the ladder notice to a *clamp*, i.e. to
- * `clampedFrom` appearing on a decision. That leaves a hole the spec's own §0 forbids:
- * a Strict user whose session produces exactly one alert is never clamped (the first
- * rung is level 1, which this build can deliver) and is therefore never told that the
- * rest of their ladder is inert. The honest trigger is the mode plus the ceiling, which
- * is known before any alert is decided. The shell owns the notice, so this is exported
- * for it rather than acted on here. It takes the set as an argument for the same reason
- * `AlertContext.channels` does, and is called per input rather than per session: the
- * overlay can be switched off mid-session.
+ * It exists so that the question "is anything about this ladder undeliverable" and the
+ * question "which channels is it missing" are answered over the **same list of rungs**
+ * (D-117). The shell used to enumerate `[1, 2, 3]` itself and filter it against
+ * `decidedLevel`, which is this function written out in a file that cannot see `LADDER`.
  */
-export function ladderCapped(mode: Mode, channels: DeliverableChannels): boolean {
-  return !levelIsDeliverable(decidedLevel(mode, MAX_REPEATS_PER_EPISODE), channels);
+export function ladderRungs(mode: Mode): InterventionLevel[] {
+  const top = decidedLevel(mode, MAX_REPEATS_PER_EPISODE);
+  return LADDER.filter((rung) => rung <= top);
+}
+
+/**
+ * The channels these rungs name that the set cannot deliver, in rung order.
+ *
+ * With `ladderRungs` this is the product's whole answer about a ladder with a hole in it:
+ * **empty means nothing is missing**, and what is in it is what the user has given up. The
+ * shell gates on that emptiness and `ladderNotice` picks the sentence from the contents, so
+ * the question "is there anything to say" and the question "what is it" are one fact read
+ * twice rather than two facts that can disagree (D-117).
+ *
+ * ### Why there is no `ladderCapped` boolean any more (D-119)
+ * There was one, and it answered "can this mode's ladder reach its top rung" — then, after
+ * D-117, "is any rung of it undeliverable". Both were this function's emptiness with the
+ * detail thrown away, and the detail is what the shell needs: it subtracts the channels
+ * whose availability is **not yet determined** (D-105) before deciding whether to speak, so
+ * that a channel nobody has asked about cannot become a rung the user is told they gave up.
+ * A boolean cannot be narrowed that way, so the shell had to narrow afterwards — and B-024
+ * is a bug that lived in exactly that one-step gap. Under the old top-rung gate the window
+ * was nearly unreachable; a gate that opens in more cases makes it live.
+ *
+ * So the boolean lost its last caller, and an exported policy predicate the product never
+ * consults is what made D-096 inert and B-015 possible. It is gone rather than kept for the
+ * spec's sake: ALERT_SPEC §0 and ADR-0009 name it and are the architect's to update, because
+ * a spec that outlives the code it describes is how a spec comes to describe a product that
+ * does not exist.
+ *
+ * **Gentle and Adaptive are empty for every set this product can produce.** Their ladder is
+ * `[1]`, rung 1 is the notification, and every shippable build has notifications. D-102 is
+ * the record of getting that wrong once.
+ */
+export function missingChannels(
+  levels: readonly InterventionLevel[],
+  channels: DeliverableChannels,
+): DeliveryChannel[] {
+  return levels.flatMap((l) => RUNG_CHANNELS[l].filter((c) => !channels.has(c)));
 }
 
 const silent = (reason: SilenceReason): AlertDecision => ({ kind: "silent", reason });

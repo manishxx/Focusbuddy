@@ -132,5 +132,11 @@ export const DAY15_CHANNELS = chans("badge", "panel", "notification");
 export const DAY16_CHANNELS = chans("badge", "panel", "notification", "overlay");
 /** Day 17 and after: the whole ladder. */
 export const ALL_CHANNELS = chans("badge", "panel", "notification", "sound", "overlay");
+/**
+ * Day 17 with the overlay switched off — the ordinary Strict build from now on. Levels 1
+ * and 2 work and level 3 does not, which is `DAY16_CHANNELS` the other way up, and the
+ * second half of what D-117 needed a name for.
+ */
+export const WITHOUT_OVERLAY = chans("badge", "panel", "notification", "sound");
 /** Level 0 only: a shell that cannot even raise a notification. */
 export const LEVEL0_CHANNELS = chans("badge", "panel");

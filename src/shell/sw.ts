@@ -536,16 +536,17 @@ function deliverableChannels(): DeliverableChannels {
  * true of the *first* session of a service-worker lifetime and false of every one after it:
  * `lastObservation` had one writer and no reader ever cleared it, so a second session in a
  * live worker computed the overlay's availability from the page the previous session was
- * looking at — and because `ladderCapped` asks about the **top rung only**, a stale "yes"
- * silenced the session-start notice altogether while a stale "no" recorded a gap on no
- * fresh evidence. It is cleared at the end of a session now (see `onState`), which is what
- * makes the sentence above true rather than nearly true.
+ * looking at — and because the session-start gate then asked about the **top rung only**, a
+ * stale "yes" silenced the notice altogether while a stale "no" recorded a gap on no fresh
+ * evidence. It is cleared at the end of a session now (see `onState`), which is what makes
+ * the sentence above true rather than nearly true. (The gate asks about every rung since
+ * D-117; the stale-observation fault it describes was the same either way.)
  *
- * This set is subtracted from what the user is told is missing and from nothing else. An
- * undetermined channel is still not delivered — a delivery needs a page — so no decision,
- * no clamp and no `ladderCapped` gate changes. The sentences do not change today either:
- * with the overlay on, the remaining gap is the sound, which is what the user already sees;
- * with it off, the overlay's absence is determined by the preference and stays in the set.
+ * An undetermined channel is still not delivered — a delivery needs a page — so no decision
+ * and no clamp changes. What it is subtracted from is what the user is **told** is missing,
+ * which since D-117 is also the gate on whether they are told anything at all: the two read
+ * one fact, so an overlay nobody has asked about cannot become a rung the user is informed
+ * they gave up.
  *
  * The preference is the one thing that is knowable without a page, so it is the one thing
  * checked here: `enabled` false is a real no, not an unknown. Hardening and the host grant

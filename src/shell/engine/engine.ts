@@ -34,10 +34,9 @@ import {
 import type { Clock } from "../../core/clock";
 import {
   HOUR_MS,
-  MAX_REPEATS_PER_EPISODE,
   RUNG_CHANNELS,
-  decidedLevel,
-  ladderCapped,
+  ladderRungs,
+  missingChannels,
   type AlertContext,
   type AlertDecision,
   type DeliverableChannels,
@@ -459,28 +458,30 @@ export function createEngine(options: EngineOptions): Engine {
         // rung. A Strict episode can clamp at most twice in any case.
         //
         // **D-101: and only while nothing has been said about this ladder yet.** On a build
-        // whose set is missing both channels, the session-start site has already raised the
-        // sentence this user can act on (`overlay_disabled`, D-098) by the time any clamp
-        // runs — that block runs ahead of the effects in the same input. The rung-2 clamp
-        // then sees a rung missing the sound alone, where the overlay is not the gap, and
-        // its sentence is true but names a channel that does not exist in this version: a
-        // second notice about one ladder, which the user can do nothing about, spending the
-        // attention this product exists to protect.
+        // missing both channels the session-start site has already named the highest rung
+        // given up (`overlay_disabled`, D-115) by the time any clamp runs — that block runs
+        // ahead of the effects in the same input. The rung-2 clamp then sees a rung missing
+        // the sound alone, and its sentence would be a second notice about one ladder,
+        // spending the attention this product exists to protect.
         //
         // The guard is deliberately about **whether the ladder has been spoken for**, not
-        // about which string won. Day 17 adds the sound and the actionable gap moves; the
-        // rule keeps working, because `LADDER_NOTICE_CODES` is exhaustive over what
-        // `ladderNotice` can say and not a list of today's two codes.
+        // about which string won. That is what let it survive D-114 replacing one of the two
+        // codes outright: `LADDER_NOTICE_CODES` is exhaustive over what `ladderNotice` can
+        // say, not a list of the day's codes.
         //
-        // What this must not do, and does not: on Day 16's set the overlay is deliverable,
-        // the top rung is reachable, `ladderCapped` is false and no session-start notice
-        // exists — so nothing is standing, and the rung-2 clamp still says why that
-        // check-in did not escalate. That path is the whole reason this raise site exists
-        // (D-087).
+        // **What is left for this site to do, after D-117.** The session-start gate now asks
+        // about every rung, so for the **sound** it always gets there first and this site
+        // adds nothing. It still speaks for the **overlay**, and for a reason specific to
+        // it: the overlay's availability is a per-page fact, so at session start it is
+        // *undetermined* and subtracted from that gate (D-105). Nothing is said then; a
+        // level-3 decision later clamps on a real observation, and this is where it is
+        // explained. The sound is never undetermined (B-022's narrow rule), which is exactly
+        // why the two channels differ here. That path is the reason this raise site exists
+        // (D-087) and it is still live.
         if (fx.clampedFrom !== undefined && !ladderAlreadySpoken()) {
           // D-094: which channel was clamped away decides which sentence is true.
           tellAboutLadder(
-            missingFor(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
+            missingChannels(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
             codes,
             clock.now(),
             pass.channelPrefs,
@@ -538,7 +539,7 @@ export function createEngine(options: EngineOptions): Engine {
             // D-094: the two codes the panel has rendered since Day 13 and nothing has ever
             // raised. A refusal the adapter can name is the only moment the product knows
             // *why* the overlay did not appear, which is why the switch is here and not
-            // where `ladderCapped` is consulted — at that point no attempt has been made.
+            // where the ladder gate is consulted — at that point no attempt has been made.
             const code = OVERLAY_REFUSAL_NOTICE[out.refusal];
             if (code !== undefined) addNotice(code, clock.now());
             codes.push(OVERLAY_REFUSAL_DIAG[out.refusal]);
@@ -803,11 +804,6 @@ export function createEngine(options: EngineOptions): Engine {
 
   /** Whether this session has already been told something about its ladder. */
   const ladderAlreadySpoken = (): boolean => notices.some((n) => Object.hasOwn(LADDER_NOTICE_CODES, n.code));
-
-  /** The channels a rung names that this set cannot deliver. */
-  function missingFor(levels: readonly InterventionLevel[], channels: DeliverableChannels): DeliveryChannel[] {
-    return levels.flatMap((l) => RUNG_CHANNELS[l].filter((c) => !channels.has(c)));
-  }
 
   /** The rungs a clamp gave up: everything above what was delivered, up to what was decided. */
   function clampedRungs(level: InterventionLevel, clampedFrom: InterventionLevel): InterventionLevel[] {
@@ -1154,9 +1150,10 @@ export function createEngine(options: EngineOptions): Engine {
     // as the session exists, before any check-in is decided, and `addNotice` is idempotent,
     // so re-deciding it on every input costs nothing and survives a worker restart.
     //
-    // D-087: this is **one of two** raise sites now. It asks only whether the top rung is
-    // reachable, so from Day 16 it is false for a Strict session that will still clamp its
-    // level 2; the other site is in `DeliverAlert`, driven by `clampedFrom`.
+    // D-087: this is **one of two** raise sites. Since D-117 it asks about every rung of the
+    // mode's ladder, so a Strict session whose rung 2 is a hole is told here, before its
+    // first check-in, rather than only by the other site in `DeliverAlert` after one has
+    // already arrived wrong.
     // ADR-0010: and the mute the user has just set outlives this session. After `persist`,
     // because the instant written here is the one that was just made durable in state.
     if (input.kind === "command" && input.command.type === "mute.set") {
@@ -1165,29 +1162,36 @@ export function createEngine(options: EngineOptions): Engine {
     const live = result.state;
     if (live !== null && live.session.state !== "ENDING") {
       const channels = options.deliverableChannels();
-      if (ladderCapped(live.session.mode, channels)) {
-        // **The gate is the top rung; the sentence is about the whole ladder.** ADR-0009
-        // keeps `ladderCapped` asking only whether the top rung is reachable, which is what
-        // decides whether this user needs telling at all. What they are *told* then has to
-        // account for every rung the ladder cannot reach, because the notice is one
-        // sentence about the ladder and not about a rung: a Strict user on a build with
-        // neither channel is missing the sound as well as the overlay, and `ladderNotice`
-        // picks between the two by which sentence that user can act on (D-094, D-098, and
-        // D-067's own purpose — telling them before the first check-in rather than after it).
-        const top = decidedLevel(live.session.mode, MAX_REPEATS_PER_EPISODE);
-        const rungs = ([1, 2, 3] as const).filter((r) => r <= top);
+      /**
+       * **The gate and the sentence read one fact (D-117).**
+       *
+       * "Is there anything to say" and "what is it" are two questions about one ladder, and
+       * until today they were answered over different rungs: the gate was `ladderCapped`,
+       * which asked about the **top rung alone**, while `ladderNotice` weighed every rung
+       * the user had given up. So a Strict user with the overlay on and the sound switched
+       * off was not "capped" — rung 3 was reachable — and heard nothing until a check-in had
+       * already arrived without its sound. `ladderCapped` now asks about every rung
+       * (`alert.ts`), and this site derives both answers from the one `missing` below.
+       *
+       * It gates on `missing` rather than calling `ladderCapped` because `missing` is the
+       * **narrower** question, and the narrowing is load-bearing:
+       *
+       * D-105: a channel whose availability is not yet *determined* is not a channel this
+       * ladder is missing. This is the site that runs before any page is in hand —
+       * `session.start` is the first input of the session and the observation pipeline only
+       * opens once the session is ACTIVE — so it is where "absent" and "not yet asked" come
+       * apart. Subtracting inside the gate rather than after it means the gate can never
+       * open on a channel nobody has asked about, which is B-024 approached from the other
+       * side: an undetermined overlay must not become a rung the user is told they gave up.
+       * The clamp site in `DeliverAlert` needs none of this — it is downstream of a real
+       * drift and therefore of a real observation, so its set has nothing unknown in it.
+       *
+       * The branch **order** inside `ladderNotice` is untouched (D-115, B-015).
+       */
+      const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
+      const missing = missingChannels(ladderRungs(live.session.mode), channels).filter((c) => !unknown.has(c));
+      if (missing.length > 0) {
         const ladderCodes: string[] = [];
-        // D-105: a channel whose availability is not yet determined is not a channel this
-        // ladder is missing. This site is the one that runs before any page is in hand —
-        // `session.start` is the first input of the session and the observation pipeline
-        // only opens once the session is ACTIVE — so it is the site where "absent" and
-        // "not yet asked" come apart. Subtracted here and nowhere else: `ladderCapped`
-        // above still asks the deliverable set whether the top rung is reachable, which is
-        // the gate D-067 put there, and the clamp site in `DeliverAlert` is downstream of a
-        // real drift and therefore of a real observation, so its set has nothing unknown in
-        // it. The branch **order** inside `ladderNotice` is untouched (D-115, B-015).
-        const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
-        const missing = missingFor(rungs, channels).filter((c) => !unknown.has(c));
         tellAboutLadder(missing, ladderCodes, now, { overlay: prefs.overlay.enabled, sound: prefs.sound.enabled });
         if (ladderCodes.length > 0) await appendDiag(repos.diag, ladderCodes);
       }

@@ -18,7 +18,8 @@ export {
   deliveriesInLastHour,
   highestDeliverableLevel,
   hourlyLimit,
-  ladderCapped,
+  ladderRungs,
+  missingChannels,
   levelIsDeliverable,
   sessionLimit,
 } from "./alert";
