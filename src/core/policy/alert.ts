@@ -299,7 +299,7 @@ export function deliverableLevel(
  * level 3, so this is false even though that ladder's level 2 will clamp. The clamp is
  * what `clampedFrom` is for; this is about a rung that can never be reached at all.
  *
- * ALERT_SPEC ties the `alert_channel_unavailable` notice to a *clamp*, i.e. to
+ * ALERT_SPEC ties the ladder notice to a *clamp*, i.e. to
  * `clampedFrom` appearing on a decision. That leaves a hole the spec's own §0 forbids:
  * a Strict user whose session produces exactly one alert is never clamped (the first
  * rung is level 1, which this build can deliver) and is therefore never told that the

@@ -483,7 +483,7 @@ export function createEngine(options: EngineOptions): Engine {
             missingFor(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
             codes,
             clock.now(),
-            pass.overlayEnabled,
+            pass.channelPrefs,
           );
         }
         // ALERT_SPEC §4.4 / D-080: durable **before** Chrome is asked, so a worker that
@@ -707,11 +707,14 @@ export function createEngine(options: EngineOptions): Engine {
   /**
    * AUDIO_SPEC §4: a refused sound leaves a diag code and **no notice**.
    *
-   * No notice, because there is no true sentence in the bank to raise. The one the ladder
-   * uses, `alert_channel_unavailable`, reads "Check-in sounds aren't in this version yet"
-   * — which stops being true the moment this day ships, and is reported rather than
-   * reworded here because the message bank and `NoticeCode` are not this task's to change.
-   * A notice that is false is worse than a diag code that is only for us.
+   * No notice, because a refusal at *delivery* is a different fact from a ladder with a
+   * hole in it, and only the second has a true sentence. `sound_disabled` says the sound is
+   * turned off, which is a cause the ladder knows before anything is attempted — the
+   * preference. The three refusals here are reached with the preference **on**: the sound
+   * was switched off inside the window between the decision and the delivery, or the
+   * document did not answer, or the reply made no sense. None of those is "turned off" as
+   * the user would read it, and a notice that is false is worse than a diag code that is
+   * only for us (D-114, and the architect's ruling on it).
    */
   const SOUND_REFUSAL_DIAG: Readonly<Record<SoundRefusal, string>> = {
     disabled: "E_SOUND_DISABLED",
@@ -742,40 +745,46 @@ export function createEngine(options: EngineOptions): Engine {
    * about the whole ladder**, not one per rung, so when more than one is true this function
    * has to choose — and the order below *is* that choice.
    *
-   * ### Why the overlay is asked about first (D-098)
-   * **The sentence the user gets is the one they can act on.** `overlay_disabled` names
-   * something they can change: full-page reminders are off, and turning them on restores the
-   * rung. `alert_channel_unavailable` names a channel that does not exist in this version at
-   * all ("Check-in sounds aren't in this version yet") — true, and nothing they can do
-   * anything about. So the actionable sentence wins, and the sound's is what remains when
-   * the overlay is not the actionable gap.
+   * ### The principle: the sentence names the **highest rung the user has given up** (D-115)
+   * The ladder is ordered, so the gaps in it are ordered too, and the one worth a sentence
+   * is the biggest thing the user is not getting. The overlay is rung 3 and the sound is
+   * rung 2, so the overlay is asked about first. Both off names the overlay; neither off
+   * says nothing at all.
    *
-   * The other order was not a close call that went the other way; it was unreachable.
-   * `sound` is in no channel set any shipped build can produce — `BASE_CHANNELS` is
-   * `{badge, panel, notification}` and `overlay` is the only channel ever added — so every
-   * `missing` that reaches here, on every path, contains `"sound"`. Testing it first meant
-   * `overlay_disabled` could never be returned in a real build, D-096 was inert, and the one
-   * user whose overlay was refused was told about a channel they had not asked about.
+   * **This replaces D-098's reasoning, which expired the day the sound shipped.** D-098
+   * ordered these branches by "the actionable sentence wins": `overlay_disabled` named
+   * something the user could change and the sound's sentence — then "Check-in sounds aren't
+   * in this version yet" — named a channel no build had, which was true and useless. That
+   * argument needed one of the two to be unimplemented, and from Day 17 neither is: the only
+   * way the sound is missing now is that the user switched it off, which is as actionable as
+   * the overlay. So the tie-break is the ladder's own order rather than a property of which
+   * channels happen to exist, which is also why it will still hold when a fourth channel
+   * arrives. The order did not change; its justification did, and the old one is gone from
+   * this file rather than left standing as history — `docs/DECISIONS/` is where history
+   * lives, and a comment is an explanation of what the code does now.
    *
-   * ### What each branch still means
-   * `alert_channel_unavailable`'s copy names the **sound**, so it may only be raised when
-   * the sound is one of the missing channels — it is never a general-purpose "something is
-   * missing" sentence.
+   * ### Why each branch needs its preference
+   * Each sentence says "turned off", so each may only be raised when that preference really
+   * is off. The alternative cause is different for the two and neither is nameable here:
    *
-   * When the overlay is missing and `prefs.overlay.enabled` is **true**, "turned off" is
-   * false and the real cause is a missing host permission or a page that cannot host one —
-   * which genuinely cannot be named before a `ShowOverlay` has been attempted, because it
-   * varies per page. That case falls through to the sound's sentence when the sound is
-   * missing too, and otherwise to a diag code; the refusal path above names the cause
-   * exactly once a level-3 check-in is really tried.
+   * - the **overlay** can be missing with `prefs.overlay.enabled` true because of a missing
+   *   host permission or a page that cannot host one — a per-page fact, which genuinely
+   *   cannot be known before a `ShowOverlay` has been attempted. The refusal path above
+   *   names it exactly, once a level-3 check-in is really tried.
+   * - the **sound** can be missing with `prefs.sound.enabled` true only where the offscreen
+   *   API is absent, which on any browser that can install this extension it is not
+   *   (`minimum_chrome_version` 120; the API shipped in 109). Reachable in principle, never
+   *   in practice, and "turned off" would be a lie there.
    *
-   * The implementer stopped here and reported the gap rather than guessing, which was
-   * right: its brief gave it neither the bank nor `NoticeCode`. The missing piece was not a
-   * guess but a boolean already in scope (D-096).
+   * Both of those fall through to a diag code, which is the honest answer: we know a rung is
+   * unreachable and we have no true sentence for why.
    */
-  function ladderNotice(missing: readonly DeliveryChannel[], overlayEnabled: boolean): LadderNoticeCode | undefined {
-    if (missing.includes("overlay") && !overlayEnabled) return "overlay_disabled";
-    if (missing.includes("sound")) return "alert_channel_unavailable";
+  function ladderNotice(
+    missing: readonly DeliveryChannel[],
+    enabled: { overlay: boolean; sound: boolean },
+  ): LadderNoticeCode | undefined {
+    if (missing.includes("overlay") && !enabled.overlay) return "overlay_disabled";
+    if (missing.includes("sound") && !enabled.sound) return "sound_disabled";
     return undefined;
   }
 
@@ -789,7 +798,7 @@ export function createEngine(options: EngineOptions): Engine {
    */
   const LADDER_NOTICE_CODES: Readonly<Record<LadderNoticeCode, true>> = {
     overlay_disabled: true,
-    alert_channel_unavailable: true,
+    sound_disabled: true,
   };
 
   /** Whether this session has already been told something about its ladder. */
@@ -818,14 +827,17 @@ export function createEngine(options: EngineOptions): Engine {
     missing: readonly DeliveryChannel[],
     codes: string[],
     at: number,
-    overlayEnabled: boolean,
+    enabled: { overlay: boolean; sound: boolean },
   ): void {
-    const code = ladderNotice(missing, overlayEnabled);
+    const code = ladderNotice(missing, enabled);
     if (code !== undefined) {
       addNotice(code, at);
       return;
     }
+    // A rung we know is unreachable and have no true sentence for. One code per channel,
+    // because "which channel" is the whole content of the answer.
     if (missing.includes("overlay")) codes.push("E_OVERLAY_CHANNEL_ABSENT");
+    if (missing.includes("sound")) codes.push("E_SOUND_CHANNEL_ABSENT");
   }
 
   const FX_CODES: Readonly<Record<Effect["type"], string>> = {
@@ -874,22 +886,25 @@ export function createEngine(options: EngineOptions): Engine {
      * the two sets answers that on its own.
      */
     soundExpected: ReadonlySet<string>;
-    /** D-096: `prefs.overlay.enabled` — the one fact that tells "turned off" from "refused". */
-    overlayEnabled: boolean;
+    /**
+     * D-096 / D-114: the two preferences that tell "turned off" from "refused". Each ladder
+     * sentence says "turned off", so neither may be raised without the preference it names.
+     */
+    channelPrefs: { overlay: boolean; sound: boolean };
   };
 
   async function runEffects(
     effects: readonly Effect[],
     state: ActiveState | null,
     privateNotifications = false,
-    overlayEnabled = false,
+    channelPrefs: { overlay: boolean; sound: boolean } = { overlay: false, sound: false },
   ): Promise<void> {
     const codes: string[] = [];
     const pass: Pass = {
       notificationOutcome: new Map(),
       overlayExpected: new Set(effects.flatMap((fx) => (fx.type === "ShowOverlay" ? [fx.interventionId] : []))),
       soundExpected: new Set(effects.flatMap((fx) => (fx.type === "PlaySound" ? [fx.interventionId] : []))),
-      overlayEnabled,
+      channelPrefs,
     };
     for (const fx of effects) {
       try {
@@ -1170,14 +1185,17 @@ export function createEngine(options: EngineOptions): Engine {
         // above still asks the deliverable set whether the top rung is reachable, which is
         // the gate D-067 put there, and the clamp site in `DeliverAlert` is downstream of a
         // real drift and therefore of a real observation, so its set has nothing unknown in
-        // it. The branch **order** inside `ladderNotice` is untouched (D-098, B-015).
+        // it. The branch **order** inside `ladderNotice` is untouched (D-115, B-015).
         const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
         const missing = missingFor(rungs, channels).filter((c) => !unknown.has(c));
-        tellAboutLadder(missing, ladderCodes, now, prefs.overlay.enabled);
+        tellAboutLadder(missing, ladderCodes, now, { overlay: prefs.overlay.enabled, sound: prefs.sound.enabled });
         if (ladderCodes.length > 0) await appendDiag(repos.diag, ladderCodes);
       }
     }
-    await runEffects(result.effects, result.state, prefs.privateNotifications, prefs.overlay.enabled);
+    await runEffects(result.effects, result.state, prefs.privateNotifications, {
+      overlay: prefs.overlay.enabled,
+      sound: prefs.sound.enabled,
+    });
     return { ok: true, ...(result.data !== undefined && { data: result.data }) };
   }
 

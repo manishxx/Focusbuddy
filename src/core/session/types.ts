@@ -246,8 +246,10 @@ export type Effect =
    * The text is a bank key and its values, like `ShowNotification`, and `generic`
    * carries `privateNotifications` the same way (FR-I12). `clampedFrom` is set by the
    * policy when the decided level was above what can be delivered; the **shell** turns
-   * that into the `alert_channel_unavailable` notice, because the shell is what knows
-   * which channels exist (D-067).
+   * that into the ladder notice — `overlay_disabled` or `sound_disabled`, whichever names
+   * the highest rung given up (D-115) — because the shell is what knows which channels
+   * exist (D-067). It names the channel rather than the rung, so core never learns what a
+   * channel is.
    */
   | {
       type: "DeliverAlert";

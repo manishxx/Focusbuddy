@@ -48,6 +48,21 @@ Strict's ladder has no hole, the session-start site falls silent of its own acco
 sound. D-109 is explicit that this is the intended resolution and that patching
 `ladderCapped` first would be the wrong order.
 
+> **Correction, made during implementation (D-117).** "Dissolves" was too strong, and the
+> implementer found it by writing the sound-off test at session start and watching it fail.
+> Day 17 dissolves D-109 **only for a user who leaves the sound on.** Turn the sound off and
+> the hole at rung 2 is back — and worse, the notice arrives *late*: with the overlay on,
+> `ladderCapped` asks about the top rung only, finds rung 3 deliverable, and skips the
+> session-start site entirely, so that user hears nothing until a rung-2 repeat has already
+> been delivered as rung 1. The overlay-off user is warned before their first check-in; the
+> sound-off user is warned after one has arrived wrong.
+>
+> D-115 made the fault sharp: the rule for **what to say** weighs every rung the user has
+> given up, while the gate for **whether to speak** weighs only the top one. So `ladderCapped`
+> becomes "is any rung of this mode's ladder undeliverable" — the same fact the selection
+> already uses — and D-109 is fixed rather than narrowed. Gentle is unaffected: its ladder is
+> rung 1 alone, and rung 1 is the notification.
+
 ## 2. Where the sound comes from: synthesis, not assets (needs an ADR)
 
 The repository contains **no audio files at all**. Three tones are promised. The choice is

@@ -16,9 +16,12 @@
 import { describe, expect, it } from "vitest";
 import type { Observation } from "../../../src/core/observation";
 import { ALL_CHANNELS, DAY16_CHANNELS } from "../policy/helpers";
+import type { DeliverableChannels } from "../../../src/core/policy";
+import type { DeliveryChannel } from "../../../src/core/types";
 import {
   command,
   engineFor,
+  fakeOverlay,
   fakePorts,
   fakeSound,
   harness,
@@ -190,7 +193,7 @@ describe("AC-2: the sound switched off clamps rung 2, with a notice", () => {
       "rung 2 was decided and delivered as rung 1",
     ).toEqual([1, 1]);
     expect(r.sound.plays, "nothing is played for a rung that was never delivered").toBe(0);
-    expect(r.notices()).toContain("alert_channel_unavailable");
+    expect(r.notices()).toContain("sound_disabled");
   });
 
   it("and no sound is asked for at any rung while the preference is off", async () => {
@@ -261,5 +264,163 @@ describe("the sound is fire-and-forget: nothing reconciles it (ADR-0011)", () =>
     await r.engine.enqueue(command("intervention.respond", { interventionId: id, response: "back_to_task" }));
     await r.drain();
     expect(r.sound.plays).toBe(1);
+  });
+});
+
+/**
+ * D-115: **the ladder sentence names the highest rung the user has given up**, and the one
+ * case where it says nothing at all.
+ *
+ * Three shapes, at session start, on a Strict ladder. They are worth a block of their own
+ * because Day 17 is the day they all became *reachable*: under D-098 the sound's sentence
+ * was "Check-in sounds aren't in this version yet", so "sound on" was not a configuration
+ * that existed, and of the three only the first could occur in a shipped build. D-114
+ * replaced that code with `sound_disabled` and D-115 replaced the reasoning that depended on
+ * it; these are the assertions over the result.
+ *
+ * The third shape is the one the day exists for. `"sound"` has been absent from every
+ * shipped channel set since Day 03, which is the single fact behind B-015/D-098,
+ * B-022/D-105 and D-109: with nothing able to deliver rung 2, Strict's ladder had a **hole**
+ * rather than a cap and every Strict session was told about it. With both channels on there
+ * is no hole, so there is nothing true to say — and a ladder with nothing wrong with it must
+ * leave no diag code either, because a diag code is a recorded claim that a gap was found.
+ */
+describe("D-115: the sentence names the highest rung given up", () => {
+  /** A Strict session at its first input, with both preferences and the set under control. */
+  async function atStart(options: {
+    overlayEnabled: boolean;
+    soundEnabled: boolean;
+    /** Defaults to the set `deliverableChannels()` really returns for those preferences. */
+    channels?: DeliverableChannels;
+  }): Promise<{ codes: string[]; diag: string[] }> {
+    const h = await harness();
+    const current = (await h.repos.prefs.get()).prefs;
+    await h.repos.prefs.put({
+      ...current,
+      overlay: { ...current.overlay, enabled: options.overlayEnabled },
+      sound: { ...current.sound, enabled: options.soundEnabled },
+    });
+    // The set a real `deliverableChannels()` would compute from those two preferences
+    // (`sw.ts`): the base three, plus the sound when it is on, plus the overlay when it is.
+    // Derived rather than written out, so the fixture cannot disagree with the preferences
+    // it is supposed to follow — which is how three of the D-098 cases came to be sets no
+    // build could produce.
+    const channels: DeliverableChannels =
+      options.channels ??
+      new Set<DeliveryChannel>([
+        "badge",
+        "panel",
+        "notification",
+        ...(options.soundEnabled ? (["sound"] as const) : []),
+        ...(options.overlayEnabled ? (["overlay"] as const) : []),
+      ]);
+    const ports = fakePorts([], fakeOverlay(), fakeSound());
+    const engine = engineFor(h, ports, { deliverableChannels: () => channels });
+    const reply = await engine.enqueue(
+      command("session.start", { draft: { ...startDraft.draft, mode: "strict", nextStep: "Outline section 2" } }),
+    );
+    expect(reply.ok).toBe(true);
+    await engine.run(() => Promise.resolve(undefined));
+    return {
+      codes: ports.snapshot.published.at(-1)?.notices.map((n) => n.code) ?? [],
+      diag: (await h.repos.diag.list()).map((d) => d.code),
+    };
+  }
+
+  it("overlay off, sound on → `overlay_disabled`: rung 3 is the bigger loss", async () => {
+    const r = await atStart({ overlayEnabled: false, soundEnabled: true });
+    expect(r.codes).toContain("overlay_disabled");
+    expect(r.codes, "rung 2 is not missing anything: the sound is on").not.toContain("sound_disabled");
+  });
+
+  it("overlay on, sound off → `sound_disabled`, but at the clamp and not at session start (D-109)", async () => {
+    // **The shape that is not symmetrical, and the reason D-109 is still open.**
+    //
+    // The session-start site is gated on `ladderCapped`, which ADR-0009 keeps about the
+    // **top rung only**. With the overlay on, rung 3 is deliverable, so the ladder is not
+    // "capped" even though rung 2 is a hole — and nothing is said at session start. The
+    // sentence arrives from the clamp site instead, when the repeat that decided rung 2 is
+    // delivered as rung 1 (D-087).
+    //
+    // So this user is told later than the overlay-off user, who hears before their first
+    // check-in. That asymmetry is exactly what D-109 describes — `ladderCapped` conflating
+    // "the top rung is unreachable" with "some rung is unreachable" — and AUDIO_SPEC §1 is
+    // explicit that Day 17 **dissolves** it by making the ladder whole rather than by
+    // patching `ladderCapped`. It is dissolved only for a user who leaves the sound on; for
+    // one who turns it off, the hole is back and so is the late notice.
+    const quiet = await atStart({ overlayEnabled: true, soundEnabled: false });
+    expect(quiet.codes, "rung 3 is reachable, so `ladderCapped` is false and nothing is said yet").not.toContain(
+      "sound_disabled",
+    );
+
+    const r = await rig({ ok: true }, DAY16_CHANNELS, false);
+    await driftToLevelTwo(r);
+    expect(
+      (await r.records()).map((x) => x.level),
+      "rung 2 was decided and clamped to rung 1",
+    ).toEqual([1, 1]);
+    expect(r.notices()).toContain("sound_disabled");
+    expect(r.notices(), "the overlay is on in the set, so 'turned off' would be a lie").not.toContain(
+      "overlay_disabled",
+    );
+  });
+
+  it("both off → `overlay_disabled` alone: one ladder, one sentence (D-094, D-101)", async () => {
+    // The tie-break, and the case D-098's reasoning could not decide once both sentences
+    // became actionable. Both are true; the overlay's is the one that goes out.
+    const r = await atStart({ overlayEnabled: false, soundEnabled: false });
+    expect(r.codes).toContain("overlay_disabled");
+    expect(r.codes).not.toContain("sound_disabled");
+    expect(r.codes.filter((c) => c === "overlay_disabled")).toHaveLength(1);
+  });
+
+  it("both on → NO notice and NO diag code at session start", async () => {
+    const r = await atStart({ overlayEnabled: true, soundEnabled: true });
+    expect(r.codes, "nothing is missing, so nothing is said").not.toContain("overlay_disabled");
+    expect(r.codes).not.toContain("sound_disabled");
+    expect(r.diag).not.toContain("E_SOUND_CHANNEL_ABSENT");
+    expect(r.diag).not.toContain("E_OVERLAY_CHANNEL_ABSENT");
+  });
+
+  it("both on → NO notice and NO diag code THROUGH rung 2: Strict's ladder has no hole", async () => {
+    // **Day 17's shape, and the acceptance for the whole day** — asserted at the rung that
+    // the sound is actually about.
+    //
+    // The test above it, at session start, is the shape Day 16 wrote and it passes whether
+    // or not the sound is in the set: with the overlay on, `ladderCapped` is false, the
+    // session-start site never runs, and the absence of a notice says nothing about the
+    // sound (D-109 again). Found by running this block's own negative control, which the
+    // session-start version did not fail. It is kept because the session-start silence is
+    // still worth pinning, and this one is the test that bites.
+    //
+    // Here the ladder is actually walked to rung 2. With the sound in the set there is no
+    // clamp, so no sentence and no recorded claim of a gap; take the sound out and rung 2
+    // clamps to rung 1 and says so.
+    const r = await rig({ ok: true }, ALL_CHANNELS, true);
+    await driftToLevelTwo(r);
+    expect(
+      (await r.records()).map((x) => x.level),
+      "rung 2 was decided and delivered",
+    ).toEqual([1, 2]);
+    expect(r.sound.plays, "and it was the sound that carried it").toBe(1);
+    expect(r.notices(), "nothing is missing, so nothing is said").not.toContain("sound_disabled");
+    expect(r.notices()).not.toContain("overlay_disabled");
+    // The diag half matters as much as the notice half: either channel-absent code here
+    // would be a recorded claim that a channel was missing from a build that has it.
+    expect(await r.diag()).not.toContain("E_SOUND_CHANNEL_ABSENT");
+    expect(await r.diag()).not.toContain("E_OVERLAY_CHANNEL_ABSENT");
+  });
+
+  it("sound missing from the set with the preference ON is a diag code, not a sentence", async () => {
+    // The only way this happens after Day 17 is a runtime with no offscreen API, which no
+    // browser that can install this extension is (`minimum_chrome_version` 120; the API
+    // shipped in 109). "Turned off" would be false there, so the honest answer is the code.
+    //
+    // Asserted at the clamp for the same D-109 reason as the test above: the overlay is on,
+    // so the top rung is reachable and the session-start site does not run.
+    const r = await rig({ ok: true }, DAY16_CHANNELS, true);
+    await driftToLevelTwo(r);
+    expect(r.notices(), "the preference is on: that sentence would be a lie").not.toContain("sound_disabled");
+    expect(await r.diag()).toContain("E_SOUND_CHANNEL_ABSENT");
   });
 });

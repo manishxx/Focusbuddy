@@ -135,12 +135,21 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
 - [x] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
 - [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
       also settles B-019 and is the only way B-024's fix gets evidence (D-110)
-- [ ] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
+- [x] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
       `ladderNotice` restated on "the sentence names the highest rung the user has given up". Raised by
       the implementer, which found that Day 17 turns a true-but-useless sentence into a **false** one
+- [ ] D17-B7 **D-117** — `ladderCapped` becomes "is any rung of this mode's ladder undeliverable",
+      the same fact the selection already uses. The D-109 fix proper: found because the implementer
+      wrote the sound-off test at session start, watched it fail, and reported the failure as the
+      product's rather than the test's. **Gentle must stay silent** (D-102 is my own earlier error of
+      claiming otherwise), and `undeterminedChannels()`'s subtraction must stay intact or B-024 comes
+      back from the other side
 - [ ] D17-C4 **D-116** — the two e2e suites whose contracts Day 17 replaces: `overlay.mjs`'s sixth
       named skip becomes a real check (no ladder notice at all once the sound exists, exactly as D-113
-      predicted), and `alerts.mjs`'s level-2 assertions, written around a rung 2 that always clamped
+      predicted), and `alerts.mjs`'s level-2 assertions, written around a rung 2 that always clamped.
+      **The fixtures need the sound preference set, not just the code renamed** — after D-114 the
+      session-start path only reaches `sound_disabled` when `prefs.sound.enabled` is false. Same trap
+      the unit suites had, reported by the implementer that had just fixed it there
 - [ ] D17-C1 independent review — **not the implementer** (rule 2)
 - [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
       build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,
