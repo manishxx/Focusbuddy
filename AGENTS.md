@@ -54,6 +54,13 @@ A commit is a claim about its own contents. One that says `docs(...)` and carrie
 retargeted test suite is a false claim, even when nothing is lost and the branch tip ends up
 correct.
 
+The same applies to the type prefix, which describes **the diff and not the reason for it**. The
+architect also shipped `789e9f3 docs(day17): …` carrying the whole audio feature — `src/core/audio/*`,
+`src/offscreen/*`, the sound adapter and five unit suites (D-133). Both faults came from the same
+habit: batching a day's records and its code into whichever commit was open, then naming the commit
+after the thinking rather than the contents. Commit the code as `feat`/`fix`, the records as `docs`,
+and if one commit must carry both, name it for the code.
+
 ## Which acceptance suites a change invalidates
 
 `npm run ci` does not run the `e2e:*` suites. So before merging a change that touches state

@@ -192,6 +192,20 @@ false removes `"sound"` from the channel set, which makes level 2 clamp with a n
 > **the sentence names the highest rung the user has given up** — which gives the same order
 > for a reason that does not depend on any channel being unimplemented.
 
+> **Second correction, made during the independent review (D-131) — the first one was right
+> about the sentence and wrong about the user.** Both paragraphs above say the only way the
+> sound is missing is that the user switched it off. There was **no way for a user to switch
+> it off**: `prefs.sound.enabled` defaults true, and nothing in `src/ui/**` ever wrote
+> `prefs.sound` — `Sound.tsx` rendered one control, the sample button. So `sound_disabled`
+> was, on the day it replaced `alert_channel_unavailable`, **a code the panel renders and
+> nothing can honestly raise** — the exact phrase D-114 used to retire the code before it.
+> The tests all pass and every one of them writes the preference from a fixture, which is
+> why only a reviewer reading the UI against the contract found it. **The controls — enable,
+> tone, volume — ship the same day, so these paragraphs are true as written rather than
+> amended to say "written but unreachable".** §6.2's acceptance criterion is only
+> user-reachable from that commit onward; before it, the code path was proven and the
+> criterion was not.
+
 **Sound is never "undetermined"** in B-022's sense. Its availability is knowable without a
 page: the preference, plus whether the offscreen API is there. Only the overlay has a
 per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains nothing.

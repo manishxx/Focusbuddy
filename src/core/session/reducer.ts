@@ -182,9 +182,12 @@ function withDelivery(deliveredAt: readonly number[], at: number): number[] {
  * (FR-I12) and drops every placeholder, exactly as the start and recovery notifications
  * do; the lint already guarantees each of these keys has a `.generic` sibling.
  *
- * Level 2 and 3 are decided but never delivered in this build (ALERT_SPEC §6), so their
- * copy is reached only when a policy asks for a level the ladder cannot clamp — the
- * reducer renders what it is told to render rather than second-guessing the decision.
+ * Level 2 **is** delivered from Day 17 (the rung-2 sound, FR-I9), so this copy is now on
+ * a live path and the e2e proves a real level-2 record carries it. Level 3 is still decided
+ * and never delivered (ALERT_SPEC §6), so its copy is reached only when a policy asks for a
+ * level the ladder cannot clamp — the reducer renders what it is told to render rather than
+ * second-guessing the decision. This paragraph said "level 2 and 3 … never delivered" until
+ * Day 17's own review caught it, one day after Day 17 made it false (D-129).
  */
 function alertCopy(
   st: ActiveState,
@@ -200,7 +203,11 @@ function alertCopy(
       return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body.noNext", variant: 0, vars: { task } };
     return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body", variant: 0, vars: { task, nextStep } };
   }
-  // A repeat inside the same episode never opens a fresh conversation (§1.3).
+  // A repeat inside the same episode never opens a fresh conversation (§1.3). **Level 1 only**
+  // — the `level >= 2` branch above returns before reaching this, so an escalated repeat gets
+  // the level-2 copy rather than the repeat copy. That is intended (§1.3's substance is that a
+  // repeat does not start over, and level-2 copy is not an opening nudge either), but it went
+  // unexercised until Day 17, because no shipped build had ever delivered rung 2 (D-127).
   const bodyKey: MessageKey =
     repeat > 0 ? (generic ? "nudge.repeat.generic" : "nudge.repeat") : generic ? "nudge.l1.generic" : "nudge.l1";
   // Rotated across the session, not within the episode: `repeat` is 0 for every first
