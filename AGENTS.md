@@ -53,3 +53,15 @@ half-finished `tests/e2e/overlay.mjs` with it on Day 17 (D-125). While parallel 
 A commit is a claim about its own contents. One that says `docs(...)` and carries a partially
 retargeted test suite is a false claim, even when nothing is lost and the branch tip ends up
 correct.
+
+## Which acceptance suites a change invalidates
+
+`npm run ci` does not run the `e2e:*` suites. So before merging a change that touches state
+**shared across sessions** — the hourly carry, cooldowns, caps, stored records, preferences —
+run **every** e2e suite, not only the one for the feature you built. Day 16 added `carriedPolicy`
+and ran `e2e:overlay` six times; `e2e:alerts`, the suite about caps and cooldowns, was never run
+and was red from that commit onward (D-126). Nothing false was claimed, and that is the point:
+the hole was in what went unsaid.
+
+Where a suite is not run, the day's record names it as not run. "Green" unqualified means every
+gate, and nothing else may be called green.
