@@ -362,15 +362,23 @@ describe("§0 / D-067 the clamp is visible", () => {
   });
 
   it("a Gentle session is not told anything of the sort", async () => {
+    // Both codes, not just the sound's. Asserting only `sound_disabled` let this pass with
+    // `ladderRungs` widened to [1,2,3] for every mode — a Gentle session then earned
+    // `overlay_disabled` and the title's claim went unchecked (D-130). Gentle's silence is
+    // D-102, and a test whose name promises it should be the thing that breaks.
     const r = await rig({}, "gentle");
     await drift(r);
-    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
+    const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
+    expect(codes).not.toContain("sound_disabled");
+    expect(codes).not.toContain("overlay_disabled");
   });
 
   it("a build that can deliver the whole ladder raises no notice", async () => {
     const r = await rig({ deliverableChannels: () => ALL_CHANNELS }, "strict");
     await drift(r);
-    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
+    const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
+    expect(codes).not.toContain("sound_disabled");
+    expect(codes).not.toContain("overlay_disabled");
   });
 
   it("a build with the overlay and no sound speaks at session start: a hole is a hole (D-117)", async () => {
@@ -390,7 +398,6 @@ describe("§0 / D-067 the clamp is visible", () => {
     expect(r.snapshot()?.notices.map((n) => n.code)).toContain("sound_disabled");
   });
 
-  /**
   /**
    * **D-087, and what D-117 left of it.**
    *
