@@ -111,5 +111,46 @@
 - When a fixed typescript-eslint is ≥ 14 days old: upgrade (npm audit, dev-only).
 - Owner: M20 (V7), M21 (UX-6), M22 (Chrome 120 approval) in `tests/manual/OWNER_CHECKS.md`.
 
+## Day 17 — audio alerts (the level-2 sound)
+
+Session A decided two things and found that a third had been decided on Day 2 and never written
+down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
+[ADR-0012](../docs/DECISIONS/ADR-0012-synthesised-tones.md).
+
+- [x] D17-A1 read `FEASIBILITY.md` before designing. **This is the row that earned its place:** the
+      v1.0 spec draft invented envelope parameters for a sound whose parameters M7 had already
+      measured with the owner listening, and missed four requirements that were already written down
+- [x] D17-A2 ADR-0012 — the tones are synthesised, not shipped. A ratification of what the Day 2
+      spike already did, not a new idea
+- [x] D17-A3 AUDIO_SPEC v1.1, rewritten against the measurements
+- [ ] D17-B1 the offscreen audio player: three tone recipes to SD-11's measured envelope (**≥ 0.5 s,
+      short fade in/out, distinct rising pitches, ≥ 2 s apart when repeated**), one shared
+      `AudioContext` per document, `prefs.sound.volume` on the envelope's peak gain
+- [ ] D17-B2 **the in-flight guard** — FEASIBILITY known gap 4 and item 10's recommendation, the one
+      piece of this day known to be a defect before any code exists. A single in-flight promise,
+      cleared when it settles so it survives Chrome's 30-second auto-close
+- [ ] D17-B3 `PlaySound` as an **effect with an outcome**, folded into the one `confirm` the way
+      `ShowOverlay` is (D-093, D-088). **It must not be reconciled against state** — a sound is
+      fire-and-forget and has no presence to reconcile, which is the whole of ADR-0011 read backwards
+- [ ] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
+- [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
+      also settles B-019 and is the only way B-024's fix gets evidence (D-110)
+- [ ] D17-C1 independent review — **not the implementer** (rule 2)
+- [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
+      build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,
+      which change meaning the moment the clamp stops happening
+- [ ] D17-C3 owner checks: **re-test M7 run 1's unexplained first-beep miss** (SD-11 assigns this to
+      this day), and whether the sound is gentle enough at the default volume
+
+> **What Day 17 dissolves rather than patches.** `"sound"` has been absent from every shipped channel
+> set since Day 03, and that single fact is behind three Day 16 defects: B-015 (the ladder notice
+> naming the sound in every build, because no build had one, which made D-096 inert the day it was
+> ruled), B-022/D-105 and D-109 (`ladderCapped` conflating "the top rung is unreachable" with "some
+> rung is unreachable" — with the overlay working, Strict's ladder has a **hole at rung 2**, not a
+> cap). Once level 2 is deliverable the hole closes, the session-start site falls silent of its own
+> accord, and `overlay_disabled` becomes reachable **by design** instead of by the accident of a
+> missing sound. D-109 ruled that this is the right order and that patching `ladderCapped` first
+> would be the wrong one.
+
 ## Backlog
 See [FEATURE_REGISTRY.md](FEATURE_REGISTRY.md) and [30_DAY_ROADMAP.md](30_DAY_ROADMAP.md).

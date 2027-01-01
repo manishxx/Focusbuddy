@@ -1,8 +1,14 @@
-# The level-2 sound — v1.0 (Day 17, draft for Session A)
+# The level-2 sound — v1.1 (Day 17, Session A)
 
-> **Status: draft.** Written during Day 16's verification window. Day 16 is not merged, and
-> nothing here may be implemented until it is. Two facts below depend on the Day 16 review
-> coming back clean; they are marked where they do.
+> **Status: accepted for Day 17.** Day 16 is merged (`a1e0c59`, Actions run #16 green).
+>
+> **v1.1 rewrites v1.0 against `docs/FEASIBILITY.md`, which v1.0 had not read.** The draft was
+> written during Day 16's verification window and invented envelope parameters for a sound
+> whose parameters had **already been measured with the owner listening on Day 2**. Everything
+> it guessed at is replaced below with what was measured, and four requirements it missed
+> entirely are now in it. This is the rule about the repository being the source of truth
+> earning its place: the draft was not wrong so much as uninformed, and it was uninformed
+> because it was written from reasoning rather than from the file.
 
 ## 0. What already exists, and is not being re-decided
 
@@ -13,6 +19,10 @@
 - `sw.ts` already closes the offscreen document on "Delete all data" (DATA_MODEL §6 step 3).
 - `label.playSample` — "Play sample sound" — has been in the message bank since Day 04 and
   has never been wired to anything.
+- **Day 2 already proved this works and measured how.** FEASIBILITY item 10: the
+  `AUDIO_PLAYBACK` document is created, `AudioContext` reaches `running` with no user gesture,
+  and the gain value reads back. M7 went further and put the owner in the room. Those findings
+  are the foundation of §2 and §3 and are not re-derived here.
 - `RUNG_CHANNELS[2]` is `["sound"]` (ALERT_SPEC §2, ADR-0009). Level 2 is the only rung that
   names it.
 
@@ -65,24 +75,63 @@ The three tones are then definitions rather than recordings — `chime` a two-no
 `soft` a single sine with the slowest attack, `bell` a fundamental with a decaying partial —
 and `prefs.sound.volume` multiplies the envelope's peak gain, never the destination.
 
+### 2.1 The envelope is not a matter of taste. It was measured (SD-11, M7).
+
+v1.0 of this document proposed "a soft sine with a slow attack and a long decay", reasoning
+from what the product is for. That reasoning was fine and the numbers were already known:
+
+| M7 run | tone | owner heard |
+|---|---|---|
+| 1 | 0.4 s, same pitch each time, 1 s apart, **no fade** | **1 of 3** |
+| 2 | 0.6 s **with fade**, **rising pitch**, 2 s apart | **6 of 6** |
+
+So SD-11 is a requirement and not a preference, and Day 17 implements it literally:
+
+- **each tone is at least 0.5 s long**, with a short fade-in and fade-out;
+- **repeated tones use distinct, rising pitches**, never the same pitch twice;
+- **repeats are at least 2 s apart**;
+- **one shared `AudioContext` per offscreen document.** M7 found a fresh context per beep
+  works too, but a shared one avoids unbounded contexts, which is the reason SD-11 names it.
+
+A 0.4-second beep at a constant pitch is a thing this product must not ship, and we know that
+because a person sat and failed to hear two out of three of them.
+
+**Run 1's misses are recorded as unexplained** — perceptual blending or audio-device warm-up,
+marked U on Day 2. **SD-11 assigns Day 17 the job of re-testing the first-beep miss**, which
+is an owner check (§6) and the main reason this day has one at all.
+
 ## 3. The offscreen document's lifetime
 
 MV3 service workers cannot play audio: there is no `Audio` constructor and no
 `AudioContext` in a worker. The offscreen document exists for exactly this and is created
 with reason `AUDIO_PLAYBACK`.
 
-**Created on demand, closed when idle.** Chrome allows one offscreen document per extension
-and `createDocument` rejects when one is already open, so creation is "create, and treat
-'already exists' as success" — the same shape as `inject.ts`'s guards, and for the same
-reason: the honest answer to a race is to tolerate it, not to check first and then act on a
-fact that may have changed.
+**Created on demand for each alert, and the code assumes it may already be closed** (SD-4).
+Chrome allows one per profile and `createDocument` rejects when one is already open, so
+creation is "create, and treat 'already exists' as success" — the same shape as `inject.ts`'s
+guards, and for the same reason: the honest answer to a race is to tolerate it, not to check
+first and then act on a fact that may have changed by the time you act.
 
-It is **not** kept open. An always-open offscreen document is a persistent background page
-by another name — the thing MV3 removed — and for a product whose whole promise is "without
-feeling watched", leaving an audio context running on someone's machine between check-ins
-is the wrong default even though nobody would see it. A check-in's sound is under a second;
-the document closes after a short idle, and the cost of re-creating it is paid by a
-delivery that is already seconds in the making.
+**Chrome closes it after 30 seconds without audio** (FEASIBILITY item 10). v1.0 of this
+document proposed that we close it ourselves "after a short idle"; that was an invention, and
+an unnecessary one. We do not run a timer for something the platform already does, and the
+reasoning v1.0 gave for not keeping it open — an always-open offscreen document is a
+persistent background page by another name — is satisfied by Chrome's own behaviour.
+
+### 3.1 The in-flight guard, which is a named known gap and not a new idea
+
+FEASIBILITY item 10's recommendation and **known gap 4** are the same sentence twice: the
+spike's `ensureOffscreen` has **no in-flight guard**, and two concurrent alerts must not both
+call `createDocument`. Day 5's list of spike patterns that must not carry into production puts
+it fourth.
+
+So: a single in-flight promise, awaited by every caller, created once. Not "check whether it
+exists, then create it" — that is the race, written out. The guard has to survive the document
+being closed underneath it by Chrome's 30-second rule, which means the promise is cleared when
+it settles rather than cached for the life of the worker.
+
+This is the one piece of Day 17 that is already known to be a defect before any code is
+written, which makes it the piece most worth a test that fails without it.
 
 ## 4. How a sound is delivered, and the one mistake not to repeat
 
@@ -136,11 +185,22 @@ per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains not
 6. The offscreen document is created with reason `AUDIO_PLAYBACK`, is closed when idle, and
    a second concurrent delivery does not fail on "already exists".
 
-> **The limit, named rather than discovered later (the D-095 discipline).** *A test cannot
-> hear anything.* An e2e can assert that the offscreen document was created with the right
+> **The limit, and it is not a new observation — Day 2 wrote it down.** FEASIBILITY M7 ends
+> with the sentence **"`ok: true` from the audio API does not prove the user heard it"**, and
+> M3/M6 found notifications created without error that never appeared on screen at all. Day 16
+> then relearned the same lesson the expensive way, with an overlay that mounted perfectly and
+> lived eight milliseconds. *A test cannot hear anything.* An e2e can assert that the offscreen document was created with the right
 > reason, that the message reached it, that an `AudioContext` was constructed and reached
 > `running`, and that `deliveredVia` says what happened — and that is the whole of what
 > automation can establish. **Whether the sound is actually audible, and whether it is
 > gentle enough for the person it is aimed at, is an owner check and goes on the owner list
-> on day one rather than being quietly folded into a pass count.** Day 16 shipped an overlay
-> that mounted correctly and lived 8 ms; "the machinery ran" is not "the person was served".
+> on day one rather than being quietly folded into a pass count.**
+>
+> Two owner checks, then, and SD-11 assigns the first to this day:
+>
+> 1. **Re-test the first-beep miss.** M7 run 1's owner heard 1 of 3; run 2's heard 6 of 6. The
+>    difference is attributed to the envelope, but run 1's misses are recorded as *unexplained*
+>    (U) — perceptual blending or audio-device warm-up. If it is warm-up, SD-11's envelope does
+>    not fix it, and the one that goes unheard is a session's **first** check-in: the worst one
+>    to lose, and exactly where this product earns or loses somebody's trust.
+> 2. **Is it gentle enough** for the person it is aimed at, at the default volume.
