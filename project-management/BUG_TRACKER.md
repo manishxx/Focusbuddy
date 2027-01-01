@@ -49,6 +49,21 @@ both false comments corrected rather than dropped.
   already answered: expected +0 to be 1"* — the browser's finding, reproduced in 5 ms. The whole
   reason the original tests missed this is that every one of them called the implementation
   directly and none went through the instance the side panel uses.
+**B-024, 2027-01-01 — the test it never had, and D-084 satisfied at last.** The extraction below
+is what the note further down said would be needed, and Day 17 did it: `sw.ts`'s observation facts
+now live in `src/shell/adapters/channelFacts.ts`, which loads under vitest with **no `chrome`
+global at all** (two tests assert that absence directly). A service-worker lifetime is one
+`createChannelFacts` instance, so "same worker, second session" is that instance used twice, and
+**both halves of the bug are now pinned separately**: the stale YES (session 1 on a granted page,
+then `sessionEnded()`, and session 2 must neither inherit the overlay nor record a gap it has not
+asked about) and the stale NO (session 1's refusal must not carry forward as recorded evidence).
+Reverting the reset to its pre-D-110 no-op **fails four tests**, with the failure text recorded in
+the Day 17 session log — and the "a pause keeps the page" test correctly does *not* fail, which is
+what proves the control tests the reset rather than the module. **D-084's bar is met for B-024**,
+115 days after the row was opened and 16 days after it was marked FIXED on the architect's reading
+of the code alone. The note below is kept as written, because it was true when written and is the
+reason this extraction was scheduled.
+
 - **B-024 has no unit test, and cannot have one today.** The reset is in `sw.ts`, which registers
   `chrome.*` listeners on import and therefore cannot be loaded under vitest — the same wall that
   keeps B-019 undemonstrable. The fix is verified by reading, and the behaviour is reachable by an

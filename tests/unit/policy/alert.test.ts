@@ -22,13 +22,13 @@ import {
   deliveriesInLastHour,
   highestDeliverableLevel,
   hourlyLimit,
-  ladderCapped,
   ladderRungs,
+  missingChannels,
   levelIsDeliverable,
   sessionLimit,
 } from "../../../src/core/policy";
 import type { AlertDecision, DeliverableChannels } from "../../../src/core/policy";
-import type { ActiveState, Mode, Preferences } from "../../../src/core/types";
+import type { ActiveState, DeliveryChannel, Mode, Preferences } from "../../../src/core/types";
 import {
   ALL_CHANNELS,
   DAY15_CHANNELS,
@@ -236,11 +236,22 @@ describe("§0/D-067 and ADR-0009: the clamp against the channel set", () => {
     ).toBeUndefined();
   });
 
-  it("ladderCapped asks the set about EVERY rung of the mode's ladder (D-117)", () => {
+  it("the missing channels of EVERY rung of the mode's ladder (D-117, D-119)", () => {
     // ALERT_SPEC ties the notice to a clamp, which a one-alert Strict session never sees;
-    // this is the honest trigger.
-    expect(ladderCapped("strict", DAY15_CHANNELS), "Strict's rungs are 1-3; this set delivers 1").toBe(true);
-    expect(ladderCapped("strict", ALL_CHANNELS), "every rung deliverable: nothing is capped").toBe(false);
+    // an empty `missingChannels` over `ladderRungs` is the honest trigger.
+    //
+    // This replaces a `ladderCapped` boolean, retired in D-119 because it was this emptiness
+    // with the detail thrown away — and the detail is what the shell needs, since it
+    // subtracts the channels nobody has asked about yet *before* deciding whether to speak.
+    // Every case the boolean had is kept below; each now also says **which** channel.
+    const capped = (mode: Mode, channels: DeliverableChannels): DeliveryChannel[] =>
+      missingChannels(ladderRungs(mode), channels);
+
+    expect(capped("strict", DAY15_CHANNELS), "Strict's rungs are 1-3; this set delivers 1").toEqual([
+      "sound",
+      "overlay",
+    ]);
+    expect(capped("strict", ALL_CHANNELS), "every rung deliverable: nothing is given up").toEqual([]);
     // **The assertion this test used to make the other way round.** A set with the overlay
     // and no sound reaches rung 3 and has a hole at rung 2. Under ADR-0009's original
     // reading that was "not capped", because only the top rung was asked about — so a user
@@ -248,29 +259,41 @@ describe("§0/D-067 and ADR-0009: the clamp against the channel set", () => {
     // without it, while a user with the overlay off was told before their first. D-115 had
     // already given `ladderNotice` a rule that weighs every rung; D-117 makes the gate ask
     // the same question, and a hole is now a hole wherever it is.
-    expect(ladderCapped("strict", DAY16_CHANNELS), "a hole at rung 2 is a capped ladder too").toBe(true);
-    expect(ladderCapped("strict", WITHOUT_OVERLAY), "and so is a hole at rung 3").toBe(true);
+    expect(capped("strict", DAY16_CHANNELS), "a hole at rung 2 is a gap too").toEqual(["sound"]);
+    expect(capped("strict", WITHOUT_OVERLAY), "and so is a hole at rung 3").toEqual(["overlay"]);
     // **Gentle and Adaptive stay silent, which is the property the change must not break.**
     // Their ladder is rung 1, rung 1 is the notification, and every shippable build has
-    // notifications — so no channel set this product can produce caps a non-Strict ladder,
-    // whatever the sound and overlay preferences are. D-102 is the record of getting this
-    // wrong once, and `alerts.test.ts` has asserted it from the engine's side since Day 15.
-    expect(ladderCapped("gentle", DAY15_CHANNELS)).toBe(false);
-    expect(ladderCapped("adaptive", DAY15_CHANNELS)).toBe(false);
-    expect(ladderCapped("gentle", ALL_CHANNELS)).toBe(false);
-    expect(ladderCapped("adaptive", ALL_CHANNELS)).toBe(false);
-    // Gentle's only rung is the notification, so a shell without one does cap it.
-    expect(ladderCapped("gentle", LEVEL0_CHANNELS)).toBe(true);
+    // notifications — so no channel set this product can produce leaves a non-Strict ladder
+    // anything to report, whatever the sound and overlay preferences are. D-102 is the
+    // record of getting this wrong once, and `alerts.test.ts` has asserted it from the
+    // engine's side since Day 15.
+    expect(capped("gentle", DAY15_CHANNELS)).toEqual([]);
+    expect(capped("adaptive", DAY15_CHANNELS)).toEqual([]);
+    expect(capped("gentle", ALL_CHANNELS)).toEqual([]);
+    expect(capped("adaptive", ALL_CHANNELS)).toEqual([]);
+    expect(capped("gentle", DAY16_CHANNELS)).toEqual([]);
+    expect(capped("adaptive", WITHOUT_OVERLAY)).toEqual([]);
+    // Gentle's only rung is the notification, so a shell without one does leave it a gap.
+    expect(capped("gentle", LEVEL0_CHANNELS)).toEqual(["notification"]);
+    expect(capped("strict", LEVEL0_CHANNELS), "and Strict loses all three").toEqual([
+      "notification",
+      "sound",
+      "overlay",
+    ]);
   });
 
-  it("ladderRungs is the one list both the gate and the sentence read (D-117)", () => {
+  it("ladderRungs is the one list the gate and the sentence both read (D-117)", () => {
     expect(ladderRungs("strict")).toEqual([1, 2, 3]);
     expect(ladderRungs("gentle"), "rung 1 alone: the notification").toEqual([1]);
     expect(ladderRungs("adaptive")).toEqual([1]);
-    // And it agrees with `ladderCapped` by construction, over every set these tests use.
+    // And `missingChannels` agrees with `levelIsDeliverable` rung by rung, over every mode
+    // and every set these tests define — which is the invariant the retired boolean used to
+    // state, kept as a property rather than as a second definition that could drift.
     for (const mode of ["gentle", "adaptive", "strict"] as const)
       for (const channels of [LEVEL0_CHANNELS, DAY15_CHANNELS, DAY16_CHANNELS, WITHOUT_OVERLAY, ALL_CHANNELS])
-        expect(ladderCapped(mode, channels)).toBe(ladderRungs(mode).some((r) => !levelIsDeliverable(r, channels)));
+        expect(missingChannels(ladderRungs(mode), channels).length > 0).toBe(
+          ladderRungs(mode).some((r) => !levelIsDeliverable(r, channels)),
+        );
   });
 });
 

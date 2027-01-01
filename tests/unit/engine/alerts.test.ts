@@ -506,26 +506,24 @@ describe("§0 / D-067 the clamp is visible", () => {
     expect(again[0]?.at, "the earlier, more useful instant is the one that stands").toBe(at);
   });
 
-  it("D-101 does NOT silence the clamp when nothing has been said yet (the D-087 path)", async () => {
-    // **The case the suppression must not break, and the reason the clamp site exists.**
-    // This set delivers the top rung, so `ladderCapped` is false, no session-start notice is
-    // ever raised, and nothing is standing when the rung-2 clamp runs. The check-in that
-    // decided level 2 and delivered level 1 must still say why.
-    const r = await rig({ deliverableChannels: () => DAY16_CHANNELS }, "strict", { soundOff: true });
-    await drift(r);
-    expect(
-      r.snapshot()?.notices.map((n) => n.code),
-      "nothing is standing: the top rung is reachable",
-    ).not.toContain("overlay_disabled");
-    r.h.clock.advance(6 * MINUTE);
-    expect((await r.engine.enqueue({ kind: "tick" })).ok).toBe(true);
-    await r.drain();
-    expect((await r.records()).map((x) => x.level)).toEqual([1, 1]);
-    expect(
-      r.snapshot()?.notices.map((n) => n.code),
-      "the clamp still speaks when it is the only voice",
-    ).toContain("sound_disabled");
-  });
+  /**
+   * **Removed by D-117, and the replacement named so it cannot be lost.**
+   *
+   * There used to be a test here called "D-101 does NOT silence the clamp when nothing has
+   * been said yet (the D-087 path)". Its premise was that a set with the overlay and no
+   * sound leaves nothing standing at session start, because only the top rung was gated on —
+   * so the rung-2 clamp was the only voice. D-117 made the session-start site cover that
+   * rung, so the premise is false: the sentence is now raised before the first check-in and
+   * the clamp is correctly silent. The test still **passed**, because the sentence it looked
+   * for was there — from the other site. A test that passes for a reason its own comment
+   * denies is worth less than no test (D-120).
+   *
+   * The case it was protecting is real and is covered properly above, by "the clamp site
+   * speaks for the overlay, where session start could not": nothing standing at session
+   * start, a clamp later, and the clamp speaking. That is the D-087 path, and after D-117
+   * the overlay is the only channel that can reach it — the sound is never undetermined, so
+   * for the sound the session-start site always gets there first (D-121).
+   */
 
   it("the notice is raised once, however many inputs pass", async () => {
     // The session-start site runs on **every** input, which is what makes it survive a

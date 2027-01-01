@@ -133,11 +133,11 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       `ShowOverlay` is (D-093, D-088). **It must not be reconciled against state** — a sound is
       fire-and-forget and has no presence to reconcile, which is the whole of ADR-0011 read backwards
 - [x] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
-- [ ] D17-B8 **D-119** — retire `ladderCapped`. After D-117 it has no call site in `src/`, because the
+- [x] D17-B8 **D-119** — retire `ladderCapped`. After D-117 it has no call site in `src/`, because the
       gate reads `missing`, which is its question with the undetermined channels already subtracted —
       and doing that subtraction inside the gate rather than after it is what closes the one-step gap
       **B-024 actually lived in**
-- [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
+- [x] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
       also settles B-019 and is the only way B-024's fix gets evidence (D-110)
 - [x] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
       `ladderNotice` restated on "the sentence names the highest rung the user has given up". Raised by
@@ -154,6 +154,12 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       **The fixtures need the sound preference set, not just the code renamed** — after D-114 the
       session-start path only reaches `sound_disabled` when `prefs.sound.enabled` is false. Same trap
       the unit suites had, reported by the implementer that had just fixed it there
+- [ ] D17-B9 **B-019** — did *not* fall out of B5 for free, and the implementer said so plainly
+      rather than claiming it. The `permissions.onRemoved` handler stays in `sw.ts` because it owns
+      the engine and the preference write, so it is still unreachable from a test. What the
+      extraction bought is that its decision is now two named accessors, so moving the decision (not
+      the write) would be small and tested. Where the boundary goes is a design call, not an
+      implementer's to make unasked — **Day 18**
 - [ ] D17-C1 independent review — **not the implementer** (rule 2)
 - [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
       build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,

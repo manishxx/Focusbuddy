@@ -324,9 +324,12 @@ describe("D-094 the two overlay notices start being raised", () => {
     expect((await r.records()).map((x) => x.level)).toEqual([1, 1, 1]);
   });
 
-  it("a Strict session that can reach rung 3 is not told its ladder is capped", async () => {
-    // Day 16's set reaches the top rung, so `ladderCapped` is false; the level-2 clamp
-    // still earns the sound's notice, and that is the only one.
+  it("a Strict session with a hole at rung 2 is told once, and only once", async () => {
+    // This set reaches rung 3 and has a hole at rung 2. It used to be told by the rung-2
+    // clamp alone, because the session-start gate asked about the top rung only; since
+    // D-117 the gate asks about every rung, so the sentence comes earlier — before the
+    // first check-in — and D-101 keeps the clamp from repeating it. What this test has
+    // always been about is the **count**, and the count is unchanged.
     const r = await rig({ ok: true }, DAY16_CHANNELS);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
@@ -762,8 +765,9 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     // **Reported rather than adjusted.** The brief for this change says Gentle "still shows
     // the sound's sentence" at session start. It does not, and did not before this
     // change either: `decidedLevel` returns 1 for every non-Strict mode, level 1's rung is
-    // the notification, this build delivers notifications, so `ladderCapped` is false for a
-    // Gentle session and the session-start block never runs. `alerts.test.ts` has asserted
+    // the notification, and this build delivers notifications — so `ladderRungs("gentle")`
+    // is `[1]`, nothing is missing from it, and the session-start block never runs whatever
+    // the preferences say (D-117, D-119). `alerts.test.ts` has asserted
     // the same thing since Day 15 ("a Gentle session is not told anything of the sort").
     // What matters for this change is that Gentle is unaffected by it, which is what is
     // pinned here: the same notices with the undetermined set and without it.

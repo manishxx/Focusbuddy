@@ -34,7 +34,6 @@ import {
 import type { Clock } from "../../core/clock";
 import {
   HOUR_MS,
-  RUNG_CHANNELS,
   ladderRungs,
   missingChannels,
   type AlertContext,
@@ -1146,9 +1145,9 @@ export function createEngine(options: EngineOptions): Engine {
     // D-067, as corrected: the notice belongs to the **mode and the channel set** as well
     // as to a clamp. A Strict session whose first (often only) alert is level 1 is never
     // clamped — level 1 is what this build can deliver — so a clamp-triggered notice alone
-    // would never reach the one user §0 exists to protect. `ladderCapped` is true as soon
-    // as the session exists, before any check-in is decided, and `addNotice` is idempotent,
-    // so re-deciding it on every input costs nothing and survives a worker restart.
+    // would never reach the one user §0 exists to protect. The gap is there as soon as the
+    // session exists, before any check-in is decided, and `addNotice` is idempotent, so
+    // re-deciding it on every input costs nothing and survives a worker restart.
     //
     // D-087: this is **one of two** raise sites. Since D-117 it asks about every rung of the
     // mode's ladder, so a Strict session whose rung 2 is a hole is told here, before its
@@ -1166,15 +1165,14 @@ export function createEngine(options: EngineOptions): Engine {
        * **The gate and the sentence read one fact (D-117).**
        *
        * "Is there anything to say" and "what is it" are two questions about one ladder, and
-       * until today they were answered over different rungs: the gate was `ladderCapped`,
-       * which asked about the **top rung alone**, while `ladderNotice` weighed every rung
-       * the user had given up. So a Strict user with the overlay on and the sound switched
-       * off was not "capped" — rung 3 was reachable — and heard nothing until a check-in had
-       * already arrived without its sound. `ladderCapped` now asks about every rung
-       * (`alert.ts`), and this site derives both answers from the one `missing` below.
+       * until D-117 they were answered over different rungs: the gate was a `ladderCapped`
+       * boolean that asked about the **top rung alone**, while `ladderNotice` weighed every
+       * rung the user had given up. So a Strict user with the overlay on and the sound
+       * switched off was not "capped" — rung 3 was reachable — and heard nothing until a
+       * check-in had already arrived without its sound.
        *
-       * It gates on `missing` rather than calling `ladderCapped` because `missing` is the
-       * **narrower** question, and the narrowing is load-bearing:
+       * Both answers now come from the one `missing` below, and the boolean is gone entirely
+       * (D-119): `missing` is the **narrower** question, and the narrowing is load-bearing:
        *
        * D-105: a channel whose availability is not yet *determined* is not a channel this
        * ladder is missing. This is the site that runs before any page is in hand —
