@@ -33,6 +33,12 @@ export default defineConfig({
         "src/ui/sidepanel/parts.tsx",
         "src/ui/sidepanel/Session.tsx",
         "src/ui/sidepanel/SetUp.tsx",
+        // Day 17 (D-134): the options page. It had been outside the gate since Day 16 —
+        // `perFile` cannot protect a file that is not in `include`, and an omitted file is
+        // hidden more completely than an undertested one. App.tsx and main.tsx stay out for
+        // the same reason the side panel's do: one line of composition and the mount wiring.
+        "src/ui/options/Overlay.tsx",
+        "src/ui/options/Sound.tsx",
       ],
       exclude: ["src/core/**/*.json"],
       reporter: [["text", { skipFull: false }], "text-summary"],
