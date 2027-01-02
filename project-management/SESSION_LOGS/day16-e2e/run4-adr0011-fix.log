@@ -1,0 +1,2694 @@
+
+> focus-buddy@0.0.1 e2e:overlay
+> node tests/e2e/overlay.mjs
+
+ok    the service worker's chrome bindings came up
+ok    hardening resolved, which is OVERLAY_SPEC §2's fourth condition — a failed `setAccessLevel` would drop `overlay` from every channel set and make inject.ts's guard 1 refuse every injection, so every overlay assertion below would measure a clamp
+ok    the rig mounted the REAL built overlay.js by the product's own two calls, into the isolated world
+ok    the overlay is on the page, inside a CLOSED shadow root, rendering the bank's own words
+ok    §8.9 / D-095 (BLOCKING): page script in the MAIN world cannot see `document.fbOverlayConfig` — not by `in`, not by reading it, not by its descriptor, not through Reflect.ownKeys, not through for…in
+ok    control: the same MAIN-world reader DOES see an expando the page sets itself, and the isolated world does NOT — so the check above reports isolation rather than a reader that cannot read
+ok    §8.9: the nonce appears nowhere the page can reach — not in the DOM, not on `window`, not in web storage or cookies, not on the host element or its attributes
+ok    §8.9: the shadow root is closed to page script, so the page cannot read what the overlay renders through it either
+ok    §8.9: a page's own assignment to `document.fbOverlayConfig` mounts nothing — it writes a plain property in the page's own world and the real overlay is untouched
+ok    §8.4 / T8: every event the PAGE can dispatch at the overlay changes nothing — no overlay.response is sent and the overlay is still up
+ok    the button the synthetic events were aimed at is really there, with a real box on screen
+ok    control for §8.4: a click the BROWSER generated at that same button sends exactly one overlay.response carrying `continue` — so the check above is not passing because the button is dead
+ok    §8.6 / AC-10 (content-script context): for the whole life of an overlay — mount, countdown, synthetic events, a trusted answer and teardown — the page the overlay lives in asked the network for nothing but its own document
+ok    §8.6: the content-script context really existed in that page, so the sweep above swept something — Chrome reports an ISOLATED world owned by this extension
+ok    control for §8.6: a fetch the harness makes from inside that same isolated world IS caught by this observer and IS seen by the local server — a broken observer fails here instead of passing the sweep above
+ok    §8.1 / AC-05: the countdown shows the CONFIGURED seconds, not the default — 7 was asked for and 7 is rendered
+ok    §8.1 / AC-05 / D-092: a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, and no response is sent, so the countdown is a display and not a gate
+ok    §8.1 / D-092: the countdown really counts down, and AT ZERO the line becomes overlay.countdownDone — "Ready when you are." — and the overlay STAYS UP
+ok    §8.1 / AC-05 / T13: a trusted Escape dismisses the overlay at once and sends `dismissed` — the escape hatch exists and works after the countdown has finished
+ok    §8.6 / OVERLAY_SPEC §1.3: with showTaskLabel off, nothing the overlay rendered names the page or the task — the generic title is what reached the page's DOM
+ok    §8.5 / T9 (the browser fact): with the document replaced between the two calls, call 2 aimed at call 1's documentId FAILS — Chrome refuses the target outright — and the new document has no overlay in it
+ok    §7.1 / T19: a page element at the maximum z-index covering the whole viewport takes neither the hit test nor a trusted click at the overlay's button — the top layer holds (Day 05's probe, re-measured, and now with a real click)
+ok    §7.1 (not measured before): an ancestor `filter` on <html> does not erase the overlay — the overlay's button is still the hit target and the screen still changes when it is taken away, while the page's own content is filtered away
+ok    §7.1 (not measured before): an ancestor `opacity` on <html> does not erase it either, by the same two measurements
+ok    control for §7.1: on a page with no hostile CSS at all, the same two measurements say the same thing — so the three above are not reporting a measurement that always passes
+ok    §7.1: with the page's own modal dialog already open AND a max-z-index cover over it, the overlay's button is still the hit target — on this Chrome `showModal()` does not throw, so the top-layer path, not the fallback, is what ran
+ok    the session is built from a real parse of a real sentence
+ok    prefs (the Gentle counterpart): prefs.get reads every written value back — a rejected write fails here, not later
+ok    the Gentle counterpart: a GENTLE session raises NO ladder notice at session start — neither `alert_channel_unavailable` nor `overlay_disabled`, in the snapshot or in the panel's words
+ok    the Gentle counterpart: that session stops cleanly
+ok    prefs (session S, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    variance 1, asserted rather than assumed: the variant build really holds the host permission for the page this run drifts to, through chrome.permissions.contains — the same call inject.ts makes
+ok    session S: a Strict session starts from the panel
+FAIL  D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break
+ok    session S: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session S: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session S: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    session S: the drifted tab is drivable, so the overlay can be observed where it lands
+ok    session S: the first check-in of the Strict session is delivered and counted
+ok    session S: the repeat Strict decides at rung 2 arrives, and is delivered at level 1 — no build has a sound, so rung 2 clamps (ADR-0009)
+ok    §8.1 / AC-05 (the decision): with the overlay switched on and the host permission held, the third check-in of a Strict episode is decided at rung 3 and NOT clamped — the two repeats before it were delivered at level 1 and this one at level 3
+ok    §8.1 / AC-05: the third check-in of a Strict episode really is decided at level 3 and the overlay really goes onto the drifted page — the host element appears in that page's own DOM, observed by the page itself
+ok    §8.10 / D-088 / D-093: the level-3 record names the channel that carried it — `deliveredVia` contains "overlay" because the overlay really ran, and the notification beside it
+ok    §8.9 on the REAL path: the overlay the service worker injected mounted through the setter — which is the only route call 2 has — and the page it mounted in still cannot see `document.fbOverlayConfig`
+ok    §8.1 / AC-05 / D-092: the overlay a real level-3 delivery put on the page is STILL THERE once the intervention has been confirmed — it waits for the user ("Ready when you are.") rather than vanishing with its own delivery
+ok    §8.1 / AC-05 (1 of 3, through the product): the overlay a real level-3 delivery put on the drifted page shows the CONFIGURED countdown, counting down from 7
+ok    §8.1 / AC-05 (2 of 3, through the product): a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, the countdown is still running, and the intervention is not settled by it (the countdown is a display, not a gate)
+ok    §8.1 / AC-05 (3 of 3, through the product) / D-092: at zero the real overlay's line becomes "Ready when you are." and the overlay IS STILL ON THE PAGE, seconds after its own `confirm` settled — the delivery no longer destroys itself
+ok    §8.1 / AC-05 / T13 (through the product): a trusted Escape on the real overlay takes it off the page and records `dismissed` against the real intervention — and this is the control that makes check 2 of 3 mean something, since the same reader DID see a response once one was given
+ok    session S: the session stops cleanly
+ok    session S → N: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session P, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    session P: a Strict session starts
+ok    session P: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session P: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session P: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    session P: the rung-3 overlay is standing on the drifted page before the removal under test — the control without which "it came down" proves nothing
+ok    ADR-0011 / OVERLAY_SPEC §2.1: a session that stops being ACTIVE takes its overlay off the page — the user paused, so the question goes with the session
+ok    ADR-0011: and NOTHING is recorded for it — a removal the state asked for is not an answer, so the intervention carries no `dismissed` the user never gave. (The control for this reading is session S, where the same reader on the same field DID see `dismissed` after a real Escape.)
+ok    session P: the session stops cleanly
+ok    session P → A: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session A, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    session A: a Strict session starts
+ok    session A: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session A: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session A: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    session A: the rung-3 overlay is standing on the drifted page before the removal under test — the control without which "it came down" proves nothing
+FAIL  ADR-0011 / D-104: an intervention answered from ANOTHER surface — the side panel's own `intervention.respond`, for the very intervention the overlay is standing for — takes the overlay off the page, so the page is not left asking a question that has been answered
+ok    ADR-0011 / D-104: and the record carries the answer the user really gave — `continue` from the panel, NOT a `dismissed` written over it by the removal, and timed to the answer rather than to a later TTL
+ok    session A: the session stops cleanly
+ok    session A → N: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session N, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    variance 6: the harness can open T9's window deliberately — a wrapper that navigates the tab after call 1 and before call 2, with the real executeScript called through
+ok    session N: a Strict session starts
+ok    session N: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session N: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session N: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    §8.5: the race really happened — call 1 returned a documentId, the harness replaced the document, and call 2 then ran against a document that was gone (and Chrome rejected it by name)
+ok    §8.5 / T9 / B-017 H2: the intervention whose overlay lost the race is recorded `dismissed` — and the overlay is nowhere, so call 2 landed in call 1's document or in nothing, never in the new one
+ok    §8.5: exactly one dismissal is recorded for it — `recordDismissal` refuses a record that already carries a response, so whichever of the two paths arrives second writes nothing
+ok    §8.5: no stale `overlay.pending` is left behind — the nonce for an overlay that never mounted is forgotten, so nothing can be answered against it later
+ok    §8.5 / §9: the shell recorded the race with its own code, and the user is told nothing about it because `dismissed` is the outcome they already see
+ok    §8.10: the record for an overlay that never ran does NOT claim the channel — `deliveredVia` names the notification and not the overlay
+ok    session N: the session stops cleanly
+ok    session N → Q: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session Q, strict, overlay off): prefs.get reads every written value back — a rejected write fails here, not later
+ok    session Q: a Strict session starts with the overlay switched off
+ok    §8.2 / AC-24 / D-098 / D-102: a Strict session whose overlay is switched off is told the sentence it can ACT on — `overlay_disabled`, not the sound's — as soon as the session exists
+ok    session Q: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session Q: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session Q: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    §8.2 / AC-24: the rung-3 check-in of a session that cannot host an overlay CLAMPS — its third repeat, which Strict's ladder decides at rung 3, is delivered at level 1 with no overlay anywhere
+ok    §8.2 / AC-24: it still delivers — three notifications were really created, three records were written, the cap was spent three times, and no overlay was ever put on a page
+ok    §8.2: every one of those records is honest about what carried it — level 1, `deliveredVia` naming the notification, and never the overlay
+ok    §8.2 / D-101: ONE ladder sentence for the whole session — the clamp site stays silent while `overlay_disabled` is already standing, so the panel does not also carry the sound's notice, which the user could do nothing about
+ok    session Q: the session stops cleanly
+ok    §8.6 / AC-16: nothing the overlay ran against is persisted — no page title, no URL, no path, no port anywhere the product stores, across storage.local, storage.session, SessionRecords, segments and InterventionRecords
+ok    §8.6: the overlay's own words reached the page and not storage — with showTaskLabel off the task label never entered a page's DOM, and the nonce the rig minted is in no store
+ok    the harness leaves no key of its own behind in the extension's storage
+ok    no panel command went unanswered during the run
+ok    the panel page threw nothing during the run
+ok    the ACTIVE_INPUT signal the drift rule needs was supplied for the whole run, on both paths the shell reads it from
+{
+  "ok": false,
+  "chrome": "Chrome/159.0.8154.113",
+  "extensionId": "icnmfhmnppbdehbficaepbaonpfhehbk",
+  "variantBuild": {
+    "from": "/Users/manishpandey/code/focus-buddy/dist",
+    "change": "optional_host_permissions copied into host_permissions, so they are granted at install",
+    "patterns": [
+      "http://*/*",
+      "https://*/*"
+    ],
+    "optionalKept": true,
+    "swUnchanged": true,
+    "overlayUnchanged": true
+  },
+  "realIdleState": "idle",
+  "idleSignal": {
+    "dispatchAvailable": true,
+    "pins": 156,
+    "failures": 0,
+    "realStates": [
+      "idle"
+    ]
+  },
+  "expando": {
+    "mainWorld": {
+      "inOperator": false,
+      "readValue": "undefined",
+      "descriptor": "undefined",
+      "ownKeys": [],
+      "forIn": [],
+      "assignThrew": false,
+      "hostPresent": true,
+      "hostShadowRoot": "null",
+      "nonceHits": [],
+      "pageControlVisible": true
+    },
+    "isolatedWorld": {
+      "inOperator": true,
+      "seesPageControl": false,
+      "shadowRoot": "null"
+    }
+  },
+  "steps": {
+    "hardening": {
+      "startupErrors": [],
+      "accessLevelFailed": false
+    },
+    "synthetic": {
+      "dispatched": [
+        "host.click()",
+        "new MouseEvent('click')",
+        "new KeyboardEvent('keydown', Escape)",
+        "new Event('cancel')"
+      ],
+      "sends": []
+    },
+    "ac10": {
+      "observedRequests": [
+        "http://rig1.localhost:65087/page?t=A%20page%20the%20overlay%20has%20to%20live%20inside",
+        "http://rig1.localhost:65087/favicon.ico"
+      ],
+      "stray": [],
+      "loadingFailed": [],
+      "life": [
+        {
+          "present": false,
+          "at": 1798683190023
+        },
+        {
+          "present": true,
+          "at": 1798683190047
+        },
+        {
+          "present": false,
+          "at": 1798683190935
+        }
+      ],
+      "isolatedContext": {
+        "name": "Focus Buddy",
+        "origin": "chrome-extension://icnmfhmnppbdehbficaepbaonpfhehbk",
+        "type": "isolated",
+        "isDefault": false
+      },
+      "contexts": [
+        {
+          "name": "__puppeteer_utility_world__25.16.0",
+          "origin": "://",
+          "type": "isolated",
+          "isDefault": false
+        },
+        {
+          "name": "",
+          "origin": "://",
+          "type": "default",
+          "isDefault": true
+        },
+        {
+          "name": "",
+          "origin": "http://rig1.localhost:65087",
+          "type": "default",
+          "isDefault": true
+        },
+        {
+          "name": "__puppeteer_utility_world__25.16.0",
+          "origin": "http://rig1.localhost:65087",
+          "type": "isolated",
+          "isDefault": false
+        },
+        {
+          "name": "Focus Buddy",
+          "origin": "chrome-extension://icnmfhmnppbdehbficaepbaonpfhehbk",
+          "type": "isolated",
+          "isDefault": false
+        }
+      ]
+    },
+    "countdown": {
+      "configuredSec": 7,
+      "at0": "7",
+      "chooserOpenedDuringCountdown": true,
+      "sendsAfterChooserClick": [],
+      "mid": "4",
+      "atZero": "0",
+      "doneLine": true,
+      "stillUp": true
+    },
+    "escape": {
+      "sends": [
+        {
+          "id": "3d4fab179e46f228cc8e7c093bad73d1",
+          "nonce": "fb-e2e-rig-nonce-7F3A91C4D28E",
+          "payload": {
+            "interventionId": "iv-e2e-rig",
+            "response": "dismissed"
+          },
+          "type": "overlay.response",
+          "v": 1
+        }
+      ],
+      "gone": true
+    },
+    "raceBrowserFact": {
+      "documentId": "1F860B6A59229AC6FF306E720CD45E72",
+      "call2": {
+        "injectError": "No document with id 1F860B6A59229AC6FF306E720CD45E72 in tab with id 391018491"
+      },
+      "overlayInNewDocument": false
+    },
+    "hostile": {
+      "plain": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "1a96c5a1d152c8bd"
+        }
+      },
+      "cover": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "3790629196e646fe",
+          "down": "022bdce90fbc809c"
+        },
+        "trustedClickReached": true
+      },
+      "filter": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "6176dcbc4ddeb7b0"
+        }
+      },
+      "opacity": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "6176dcbc4ddeb7b0"
+        }
+      },
+      "modal": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "ac7ae38bd0bfa73f",
+          "down": "77722930801e8bd7"
+        }
+      }
+    },
+    "prefs:the Gentle counterpart": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "gentleNotice": {
+      "notices": [],
+      "panel": []
+    },
+    "prefs:session S, strict, overlay on": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "permission": {
+      "held": true,
+      "origins": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    },
+    "sessionStartNotice": {
+      "notices": [
+        {
+          "at": 1798683214814,
+          "code": "alert_channel_unavailable"
+        }
+      ],
+      "panel": [
+        "Check-in sounds aren't in this version yet, so that check-in arrived without one."
+      ]
+    },
+    "sessionS": {
+      "waitedMs": 210531,
+      "policy": {
+        "deliveredAt": [
+          1798683304871,
+          1798683514920,
+          1798683724970
+        ],
+        "lastDeliveredAt": 1798683724970,
+        "level": 3,
+        "repeatsByEpisode": {
+          "db581235-751c-4080-8f8c-6e284694c8ea": 3
+        },
+        "sessionCount": 3
+      },
+      "decisionsSeen": [],
+      "channelInputs": {
+        "overlayPrefs": {
+          "countdownSec": 7,
+          "enabled": true,
+          "showTaskLabel": false
+        },
+        "http": true,
+        "https": true
+      },
+      "hardening": {
+        "startupErrors": [],
+        "accessLevelFailed": false
+      },
+      "diag": null,
+      "records": [
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 3,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification",
+            "overlay"
+          ]
+        }
+      ],
+      "overlayPendingSeen": [
+        {
+          "documentId": "D122D376CC66C24D117A955EE7CB1022",
+          "expiresAt": 1798683844900,
+          "interventionId": "e8cf1712-4820-4ed1-a6cd-ad9c4bf9ee9c",
+          "nonce": "88b9c8dd-dd02-48cd-a2c6-fb77152a06f4",
+          "origin": "http://shop.localhost/*",
+          "tabId": 391018508,
+          "seenAt": 1798683725081
+        }
+      ],
+      "hostElementLife": [
+        {
+          "present": false,
+          "at": 1798683306757
+        },
+        {
+          "present": true,
+          "at": 1798683724968
+        }
+      ],
+      "lifetimeMs": null,
+      "stillUpAfterMs": 2144
+    },
+    "ac05": {
+      "countdown": "5",
+      "chooserOpened": true,
+      "responseAfterChooserClick": null,
+      "atZero": {
+        "count": "0",
+        "doneLine": true,
+        "present": true,
+        "upForMs": 10009,
+        "life": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          }
+        ]
+      },
+      "escape": {
+        "present": false,
+        "response": "dismissed",
+        "respondedAt": 1798683735307,
+        "life": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          },
+          {
+            "present": false,
+            "at": 1798683734994
+          }
+        ]
+      },
+      "countdownAtClick": "5"
+    },
+    "prefs:session P, strict, overlay on": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "sessionP": {
+      "pauseReply": true,
+      "sessionState": "PAUSED",
+      "overlayPresentAfterPause": false,
+      "overlayPendingAfterPause": null,
+      "record": {
+        "level": 3,
+        "response": null
+      },
+      "life": [
+        {
+          "present": false,
+          "at": 1798683838037
+        },
+        {
+          "present": true,
+          "at": 1798684256203
+        },
+        {
+          "present": false,
+          "at": 1798684259357
+        }
+      ]
+    },
+    "prefs:session A, strict, overlay on": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "sessionA": {
+      "checkInId": "cbe3be83-c104-4229-954c-f1b990ee41a6",
+      "respondReply": true,
+      "snapshotLevel": 3,
+      "sessionStateAfterAnswer": "ACTIVE",
+      "overlayPresentAfterAnswer": true,
+      "overlayPendingAfterAnswer": {
+        "documentId": "B3EB489A5AF499E210E0361704998F4E",
+        "expiresAt": 1798684901283,
+        "interventionId": "cbe3be83-c104-4229-954c-f1b990ee41a6",
+        "nonce": "aa32aa77-1222-4f64-bb3c-28faa7cb4493",
+        "origin": "http://shop.localhost/*",
+        "tabId": 391018522
+      },
+      "record": {
+        "level": 3,
+        "response": "continue",
+        "respondedAt": 1798684784462
+      },
+      "answeredAt": 1798684784459,
+      "life": [
+        {
+          "present": false,
+          "at": 1798684363235
+        },
+        {
+          "present": true,
+          "at": 1798684781293
+        }
+      ]
+    },
+    "prefs:session N, strict, overlay on": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 7,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "sessionN": {
+      "waitedMs": 212657,
+      "raceLog": [
+        {
+          "call": 1,
+          "documentId": "CDE6202567493B8DCA9E2FB219873694",
+          "at": 1798685306362
+        },
+        {
+          "navigated": true,
+          "at": 1798685307949
+        },
+        {
+          "call": 2,
+          "rejected": "No document with id CDE6202567493B8DCA9E2FB219873694 in tab with id 391018528",
+          "at": 1798685307954
+        }
+      ],
+      "record": {
+        "sessionId": "63ba9c8c-b22d-4f4a-8078-cba221612348",
+        "id": "92626d1a-6eba-4bd2-837d-ebd5fc062040",
+        "episodeId": "74d2234d-30fc-4544-bbc4-b037b7864b70",
+        "level": 3,
+        "createdAt": 1798685306208,
+        "deliveredVia": [
+          "badge",
+          "panel",
+          "notification"
+        ],
+        "response": "dismissed",
+        "respondedAt": 1798685307974
+      },
+      "records": [
+        {
+          "level": 3,
+          "response": "dismissed",
+          "respondedAt": 1798685307974
+        },
+        {
+          "level": 1
+        },
+        {
+          "level": 1
+        }
+      ],
+      "overlayPendingAfter": null,
+      "overlayOnPage": false,
+      "diagCodes": [
+        "E_INJECT_FAILED",
+        "E_OVERLAY_DISMISSED"
+      ]
+    },
+    "prefs:session Q, strict, overlay off": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": false,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "recoveryThresholdSec": 10,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "overlay": {
+          "enabled": false,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        }
+      }
+    },
+    "clampNotice": {
+      "snapshot": [
+        {
+          "at": 1798685331714,
+          "code": "overlay_disabled"
+        }
+      ],
+      "panel": [
+        "Full-page reminders are turned off, so that check-in arrived as a notification."
+      ]
+    },
+    "sessionQ": {
+      "waitedMs": 210535,
+      "policy": {
+        "deliveredAt": [
+          1798685425763,
+          1798685635757,
+          1798685845754
+        ],
+        "lastDeliveredAt": 1798685845754,
+        "level": 1,
+        "repeatsByEpisode": {
+          "10787f33-159a-46f7-9be2-4e81613465e1": 3
+        },
+        "sessionCount": 3
+      },
+      "pendingSeen": [
+        {
+          "level": 1,
+          "clampedFrom": null
+        },
+        {
+          "level": 1,
+          "clampedFrom": null
+        },
+        {
+          "level": 1,
+          "clampedFrom": null
+        }
+      ],
+      "pendingKeys": [
+        "attemptedAt",
+        "createdAt",
+        "episodeId",
+        "host",
+        "interventionId",
+        "level",
+        "seenAt",
+        "tabId"
+      ],
+      "records": [
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        }
+      ],
+      "notifications": 3,
+      "notices": [
+        "overlay_disabled"
+      ],
+      "panelNotices": [
+        "Full-page reminders are turned off, so that check-in arrived as a notification."
+      ],
+      "overlayPending": null
+    },
+    "privacy": {
+      "bytes": 2081,
+      "found": [],
+      "taskLabelInStorage": true
+    }
+  },
+  "controls": {
+    "trustedClick": {
+      "sends": [
+        {
+          "id": "91f554307f032112e40303aaf62a338d",
+          "nonce": "fb-e2e-rig-nonce-7F3A91C4D28E",
+          "payload": {
+            "interventionId": "iv-e2e-rig",
+            "response": "continue"
+          },
+          "type": "overlay.response",
+          "v": 1
+        }
+      ],
+      "overlayGone": true
+    },
+    "ac10": {
+      "result": "resolved 200",
+      "observedByCdp": true,
+      "serverHits": 1
+    }
+  },
+  "findings": [
+    "The `<dialog>` contention fallback (`dialog.open = true`, src/content/overlay.ts) was NOT exercised by this run. Chrome Chrome/159.0.8154.113 stacks modal dialogs, so showModal() does not throw when the page already has one open, which was the route OVERLAY_SPEC §7 expected to reach it. The hit test above distinguishes the two branches — the fallback renders in normal flow, where the page's max-z-index cover would win — and it reports the top-layer branch in every case measured. What would settle the fallback is a document state in which showModal() really throws (a detached document, or a Chrome that refuses a second modal); neither is reachable from here. Until then the fallback's rendering is unproven in a browser and its unit tests are what stand behind it.",
+    "NOT COVERED, and not dressed up as covered: a hostile page can remove the overlay's host element in two lines of script. Nothing in this file tests that, because nothing in the product prevents it — SECURITY T17/T18 accept it as residual and D-095 records the architect's decision not to ship a re-insertion loop inside someone else's page. The §7.1 checks above are about page CSS and the top layer only.",
+    "D-098 / D-101, measured: a STRICT session raises a ladder notice at session start even when the overlay is switched ON and the host permission is held — this run's own session S went on to deliver a real level-3 overlay, and the notice it raised at start was [\"alert_channel_unavailable\"]. The mechanism is in `sw.ts`: `deliverableChannels()` can only add `overlay` when `lastObservation` is non-null and `hostGrant` matches that observation's host, and the observation pipeline is gated on an ACTIVE session — so at `session.start` there is never an observation to compute the overlay's availability from, `ladderCapped` is therefore true, and `addNotice` is idempotent so the sentence is never corrected once the channel becomes available seconds later. With the overlay on, `ladderNotice`'s first branch needs `!overlayEnabled`, so the sentence the user gets is the SOUND's — `alert_channel_unavailable` — which is D-098's own definition of the wrong sentence: it names a channel that does not exist in this version and that the user can do nothing about.",
+    "Observed in run 1 of this suite, reported and NOT isolated: after `data.deleteAll`, every IndexedDB write for the rest of that worker evaluation failed. Two later sessions delivered their check-ins, counted them and showed their notifications, and wrote no segments and no InterventionRecords at all, with `E_FX_SEGMENT`, `E_FX_INTERVENTION` and `E_CARRY_READ_FAILED` in the diag. A user who deletes their data and keeps working would record nothing until the worker is next evaluated. Whether that is the intended cost of deleting the database or a defect is not something this file establishes; what it establishes is the behaviour, which is why this suite now restarts the worker after a delete-all."
+  ],
+  "checks": [
+    {
+      "name": "the service worker's chrome bindings came up",
+      "pass": true
+    },
+    {
+      "name": "hardening resolved, which is OVERLAY_SPEC §2's fourth condition — a failed `setAccessLevel` would drop `overlay` from every channel set and make inject.ts's guard 1 refuse every injection, so every overlay assertion below would measure a clamp",
+      "pass": true,
+      "detail": {
+        "startupErrors": [],
+        "accessLevelFailed": false
+      }
+    },
+    {
+      "name": "the rig mounted the REAL built overlay.js by the product's own two calls, into the isolated world",
+      "pass": true,
+      "detail": {
+        "call1": [
+          "79639B9E2633D7C0EB352F0AC647CE26"
+        ],
+        "call2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "name": "the overlay is on the page, inside a CLOSED shadow root, rendering the bank's own words",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "type": "closed",
+        "bytes": 2888
+      }
+    },
+    {
+      "name": "§8.9 / D-095 (BLOCKING): page script in the MAIN world cannot see `document.fbOverlayConfig` — not by `in`, not by reading it, not by its descriptor, not through Reflect.ownKeys, not through for…in",
+      "pass": true,
+      "detail": {
+        "inOperator": false,
+        "readValue": "undefined",
+        "descriptor": "undefined",
+        "ownKeys": [],
+        "forIn": [],
+        "assignThrew": false,
+        "hostPresent": true,
+        "hostShadowRoot": "null",
+        "nonceHits": [],
+        "pageControlVisible": true
+      }
+    },
+    {
+      "name": "control: the same MAIN-world reader DOES see an expando the page sets itself, and the isolated world does NOT — so the check above reports isolation rather than a reader that cannot read",
+      "pass": true,
+      "detail": {
+        "mainWorld": true,
+        "isolated": {
+          "inOperator": true,
+          "seesPageControl": false,
+          "shadowRoot": "null"
+        }
+      }
+    },
+    {
+      "name": "§8.9: the nonce appears nowhere the page can reach — not in the DOM, not on `window`, not in web storage or cookies, not on the host element or its attributes",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "§8.9: the shadow root is closed to page script, so the page cannot read what the overlay renders through it either",
+      "pass": true,
+      "detail": {
+        "page": "null",
+        "isolated": "null"
+      }
+    },
+    {
+      "name": "§8.9: a page's own assignment to `document.fbOverlayConfig` mounts nothing — it writes a plain property in the page's own world and the real overlay is untouched",
+      "pass": true,
+      "detail": {
+        "assign": false,
+        "overlayStillOurs": true
+      }
+    },
+    {
+      "name": "§8.4 / T8: every event the PAGE can dispatch at the overlay changes nothing — no overlay.response is sent and the overlay is still up",
+      "pass": true,
+      "detail": {
+        "dispatched": [
+          "host.click()",
+          "new MouseEvent('click')",
+          "new KeyboardEvent('keydown', Escape)",
+          "new Event('cancel')"
+        ],
+        "sends": []
+      }
+    },
+    {
+      "name": "the button the synthetic events were aimed at is really there, with a real box on screen",
+      "pass": true,
+      "detail": {
+        "nodeId": 231,
+        "x": 220.5859375,
+        "y": 168.1875,
+        "width": 147
+      }
+    },
+    {
+      "name": "control for §8.4: a click the BROWSER generated at that same button sends exactly one overlay.response carrying `continue` — so the check above is not passing because the button is dead",
+      "pass": true,
+      "detail": {
+        "sends": [
+          {
+            "id": "91f554307f032112e40303aaf62a338d",
+            "nonce": "fb-e2e-rig-nonce-7F3A91C4D28E",
+            "payload": {
+              "interventionId": "iv-e2e-rig",
+              "response": "continue"
+            },
+            "type": "overlay.response",
+            "v": 1
+          }
+        ],
+        "overlayGone": true
+      }
+    },
+    {
+      "name": "§8.6 / AC-10 (content-script context): for the whole life of an overlay — mount, countdown, synthetic events, a trusted answer and teardown — the page the overlay lives in asked the network for nothing but its own document",
+      "pass": true,
+      "detail": {
+        "observedRequests": [
+          "http://rig1.localhost:65087/page?t=A%20page%20the%20overlay%20has%20to%20live%20inside",
+          "http://rig1.localhost:65087/favicon.ico"
+        ],
+        "stray": [],
+        "loadingFailed": [],
+        "life": [
+          {
+            "present": false,
+            "at": 1798683190023
+          },
+          {
+            "present": true,
+            "at": 1798683190047
+          },
+          {
+            "present": false,
+            "at": 1798683190935
+          }
+        ],
+        "isolatedContext": {
+          "name": "Focus Buddy",
+          "origin": "chrome-extension://icnmfhmnppbdehbficaepbaonpfhehbk",
+          "type": "isolated",
+          "isDefault": false
+        },
+        "contexts": [
+          {
+            "name": "__puppeteer_utility_world__25.16.0",
+            "origin": "://",
+            "type": "isolated",
+            "isDefault": false
+          },
+          {
+            "name": "",
+            "origin": "://",
+            "type": "default",
+            "isDefault": true
+          },
+          {
+            "name": "",
+            "origin": "http://rig1.localhost:65087",
+            "type": "default",
+            "isDefault": true
+          },
+          {
+            "name": "__puppeteer_utility_world__25.16.0",
+            "origin": "http://rig1.localhost:65087",
+            "type": "isolated",
+            "isDefault": false
+          },
+          {
+            "name": "Focus Buddy",
+            "origin": "chrome-extension://icnmfhmnppbdehbficaepbaonpfhehbk",
+            "type": "isolated",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "§8.6: the content-script context really existed in that page, so the sweep above swept something — Chrome reports an ISOLATED world owned by this extension",
+      "pass": true,
+      "detail": {
+        "name": "Focus Buddy",
+        "origin": "chrome-extension://icnmfhmnppbdehbficaepbaonpfhehbk",
+        "type": "isolated",
+        "isDefault": false
+      }
+    },
+    {
+      "name": "control for §8.6: a fetch the harness makes from inside that same isolated world IS caught by this observer and IS seen by the local server — a broken observer fails here instead of passing the sweep above",
+      "pass": true,
+      "detail": {
+        "result": "resolved 200",
+        "observedByCdp": true,
+        "serverHits": 1
+      }
+    },
+    {
+      "name": "§8.1 / AC-05: the countdown shows the CONFIGURED seconds, not the default — 7 was asked for and 7 is rendered",
+      "pass": true,
+      "detail": {
+        "configuredSec": 7,
+        "at0": "7",
+        "chooserOpenedDuringCountdown": true,
+        "sendsAfterChooserClick": [],
+        "mid": "4",
+        "atZero": "0",
+        "doneLine": true,
+        "stillUp": true
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 / D-092: a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, and no response is sent, so the countdown is a display and not a gate",
+      "pass": true,
+      "detail": {
+        "configuredSec": 7,
+        "at0": "7",
+        "chooserOpenedDuringCountdown": true,
+        "sendsAfterChooserClick": [],
+        "mid": "4",
+        "atZero": "0",
+        "doneLine": true,
+        "stillUp": true
+      }
+    },
+    {
+      "name": "§8.1 / D-092: the countdown really counts down, and AT ZERO the line becomes overlay.countdownDone — \"Ready when you are.\" — and the overlay STAYS UP",
+      "pass": true,
+      "detail": {
+        "configuredSec": 7,
+        "at0": "7",
+        "chooserOpenedDuringCountdown": true,
+        "sendsAfterChooserClick": [],
+        "mid": "4",
+        "atZero": "0",
+        "doneLine": true,
+        "stillUp": true
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 / T13: a trusted Escape dismisses the overlay at once and sends `dismissed` — the escape hatch exists and works after the countdown has finished",
+      "pass": true,
+      "detail": {
+        "sends": [
+          {
+            "id": "3d4fab179e46f228cc8e7c093bad73d1",
+            "nonce": "fb-e2e-rig-nonce-7F3A91C4D28E",
+            "payload": {
+              "interventionId": "iv-e2e-rig",
+              "response": "dismissed"
+            },
+            "type": "overlay.response",
+            "v": 1
+          }
+        ],
+        "gone": true
+      }
+    },
+    {
+      "name": "§8.6 / OVERLAY_SPEC §1.3: with showTaskLabel off, nothing the overlay rendered names the page or the task — the generic title is what reached the page's DOM",
+      "pass": true,
+      "detail": {
+        "title": "Back to your session?",
+        "bytes": 2861
+      }
+    },
+    {
+      "name": "§8.5 / T9 (the browser fact): with the document replaced between the two calls, call 2 aimed at call 1's documentId FAILS — Chrome refuses the target outright — and the new document has no overlay in it",
+      "pass": true,
+      "detail": {
+        "documentId": "1F860B6A59229AC6FF306E720CD45E72",
+        "call2": {
+          "injectError": "No document with id 1F860B6A59229AC6FF306E720CD45E72 in tab with id 391018491"
+        },
+        "overlayInNewDocument": false
+      }
+    },
+    {
+      "name": "§7.1 / T19: a page element at the maximum z-index covering the whole viewport takes neither the hit test nor a trusted click at the overlay's button — the top layer holds (Day 05's probe, re-measured, and now with a real click)",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "3790629196e646fe",
+          "down": "022bdce90fbc809c"
+        },
+        "trustedClickReached": true
+      }
+    },
+    {
+      "name": "§7.1 (not measured before): an ancestor `filter` on <html> does not erase the overlay — the overlay's button is still the hit target and the screen still changes when it is taken away, while the page's own content is filtered away",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "6176dcbc4ddeb7b0"
+        }
+      }
+    },
+    {
+      "name": "§7.1 (not measured before): an ancestor `opacity` on <html> does not erase it either, by the same two measurements",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "6176dcbc4ddeb7b0"
+        }
+      }
+    },
+    {
+      "name": "control for §7.1: on a page with no hostile CSS at all, the same two measurements say the same thing — so the three above are not reporting a measurement that always passes",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "931757737352a366",
+          "down": "1a96c5a1d152c8bd"
+        }
+      }
+    },
+    {
+      "name": "§7.1: with the page's own modal dialog already open AND a max-z-index cover over it, the overlay's button is still the hit target — on this Chrome `showModal()` does not throw, so the top-layer path, not the fallback, is what ran",
+      "pass": true,
+      "detail": {
+        "present": true,
+        "hitNodeAtButton": {
+          "nodeName": "BUTTON",
+          "id": null
+        },
+        "boxWidth": 147,
+        "pixelsChanged": true,
+        "shots": {
+          "up": "ac7ae38bd0bfa73f",
+          "down": "77722930801e8bd7"
+        }
+      }
+    },
+    {
+      "name": "the session is built from a real parse of a real sentence",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "taskLabel": "Linear algebra problem set"
+      }
+    },
+    {
+      "name": "prefs (the Gentle counterpart): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "the Gentle counterpart: a GENTLE session raises NO ladder notice at session start — neither `alert_channel_unavailable` nor `overlay_disabled`, in the snapshot or in the panel's words",
+      "pass": true,
+      "detail": {
+        "notices": [],
+        "panel": []
+      }
+    },
+    {
+      "name": "the Gentle counterpart: that session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-5",
+        "ok": true
+      }
+    },
+    {
+      "name": "prefs (session S, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "variance 1, asserted rather than assumed: the variant build really holds the host permission for the page this run drifts to, through chrome.permissions.contains — the same call inject.ts makes",
+      "pass": true,
+      "detail": {
+        "held": true,
+        "origins": [
+          "http://*/*",
+          "https://*/*"
+        ]
+      }
+    },
+    {
+      "name": "session S: a Strict session starts from the panel",
+      "pass": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "name": "D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break",
+      "pass": false,
+      "detail": {
+        "notices": [
+          {
+            "at": 1798683214814,
+            "code": "alert_channel_unavailable"
+          }
+        ],
+        "panel": [
+          "Check-in sounds aren't in this version yet, so that check-in arrived without one."
+        ]
+      }
+    },
+    {
+      "name": "session S: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session S: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT"
+      }
+    },
+    {
+      "name": "session S: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 86222,
+        "drift": {
+          "accumulatedMs": 84191,
+          "episodeId": "db581235-751c-4080-8f8c-6e284694c8ea",
+          "phase": "DRIFTED",
+          "since": 1798683304827
+        }
+      }
+    },
+    {
+      "name": "session S: the drifted tab is drivable, so the overlay can be observed where it lands",
+      "pass": true
+    },
+    {
+      "name": "session S: the first check-in of the Strict session is delivered and counted",
+      "pass": true,
+      "detail": {
+        "waitedMs": 1,
+        "policy": {
+          "deliveredAt": [
+            1798683304871
+          ],
+          "lastDeliveredAt": 1798683304871,
+          "level": 1,
+          "repeatsByEpisode": {
+            "db581235-751c-4080-8f8c-6e284694c8ea": 1
+          },
+          "sessionCount": 1
+        }
+      }
+    },
+    {
+      "name": "session S: the repeat Strict decides at rung 2 arrives, and is delivered at level 1 — no build has a sound, so rung 2 clamps (ADR-0009)",
+      "pass": true,
+      "detail": {
+        "waitedMs": 208605,
+        "level": 1
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 (the decision): with the overlay switched on and the host permission held, the third check-in of a Strict episode is decided at rung 3 and NOT clamped — the two repeats before it were delivered at level 1 and this one at level 3",
+      "pass": true,
+      "detail": {
+        "records": [
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 3,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification",
+              "overlay"
+            ]
+          }
+        ],
+        "channelInputs": {
+          "overlayPrefs": {
+            "countdownSec": 7,
+            "enabled": true,
+            "showTaskLabel": false
+          },
+          "http": true,
+          "https": true
+        },
+        "pendingSeenByPoller": []
+      }
+    },
+    {
+      "name": "§8.1 / AC-05: the third check-in of a Strict episode really is decided at level 3 and the overlay really goes onto the drifted page — the host element appears in that page's own DOM, observed by the page itself",
+      "pass": true,
+      "detail": {
+        "waitedMs": 210531,
+        "policy": {
+          "deliveredAt": [
+            1798683304871,
+            1798683514920,
+            1798683724970
+          ],
+          "lastDeliveredAt": 1798683724970,
+          "level": 3,
+          "repeatsByEpisode": {
+            "db581235-751c-4080-8f8c-6e284694c8ea": 3
+          },
+          "sessionCount": 3
+        },
+        "decisionsSeen": [],
+        "channelInputs": {
+          "overlayPrefs": {
+            "countdownSec": 7,
+            "enabled": true,
+            "showTaskLabel": false
+          },
+          "http": true,
+          "https": true
+        },
+        "hardening": {
+          "startupErrors": [],
+          "accessLevelFailed": false
+        },
+        "diag": null,
+        "records": [
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 3,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification",
+              "overlay"
+            ]
+          }
+        ],
+        "overlayPendingSeen": [
+          {
+            "documentId": "D122D376CC66C24D117A955EE7CB1022",
+            "expiresAt": 1798683844900,
+            "interventionId": "e8cf1712-4820-4ed1-a6cd-ad9c4bf9ee9c",
+            "nonce": "88b9c8dd-dd02-48cd-a2c6-fb77152a06f4",
+            "origin": "http://shop.localhost/*",
+            "tabId": 391018508,
+            "seenAt": 1798683725081
+          }
+        ],
+        "hostElementLife": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          }
+        ],
+        "lifetimeMs": null,
+        "stillUpAfterMs": 2144
+      }
+    },
+    {
+      "name": "§8.10 / D-088 / D-093: the level-3 record names the channel that carried it — `deliveredVia` contains \"overlay\" because the overlay really ran, and the notification beside it",
+      "pass": true,
+      "detail": {
+        "record": {
+          "sessionId": "e1df148f-f4c2-4723-ac86-5e7962da959b",
+          "id": "e8cf1712-4820-4ed1-a6cd-ad9c4bf9ee9c",
+          "episodeId": "db581235-751c-4080-8f8c-6e284694c8ea",
+          "level": 3,
+          "createdAt": 1798683724826,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification",
+            "overlay"
+          ]
+        }
+      }
+    },
+    {
+      "name": "§8.9 on the REAL path: the overlay the service worker injected mounted through the setter — which is the only route call 2 has — and the page it mounted in still cannot see `document.fbOverlayConfig`",
+      "pass": true,
+      "detail": {
+        "channel": {
+          "expandoVisible": false,
+          "descriptor": "undefined"
+        },
+        "pendingRecordSeenByPoller": 1
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 / D-092: the overlay a real level-3 delivery put on the page is STILL THERE once the intervention has been confirmed — it waits for the user (\"Ready when you are.\") rather than vanishing with its own delivery",
+      "pass": true,
+      "detail": {
+        "life": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          }
+        ],
+        "lifetimeMs": null,
+        "lastState": {
+          "present": true,
+          "at": 1798683724968
+        }
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 (1 of 3, through the product): the overlay a real level-3 delivery put on the drifted page shows the CONFIGURED countdown, counting down from 7",
+      "pass": true,
+      "detail": {
+        "countdown": "5",
+        "shadowRootType": "closed"
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 (2 of 3, through the product): a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, the countdown is still running, and the intervention is not settled by it (the countdown is a display, not a gate)",
+      "pass": true,
+      "detail": {
+        "countdown": "5",
+        "chooserOpened": true,
+        "responseAfterChooserClick": null,
+        "atZero": {
+          "count": "0",
+          "doneLine": true,
+          "present": true,
+          "upForMs": 10009,
+          "life": [
+            {
+              "present": false,
+              "at": 1798683306757
+            },
+            {
+              "present": true,
+              "at": 1798683724968
+            }
+          ]
+        },
+        "escape": {
+          "present": false,
+          "response": "dismissed",
+          "respondedAt": 1798683735307,
+          "life": [
+            {
+              "present": false,
+              "at": 1798683306757
+            },
+            {
+              "present": true,
+              "at": 1798683724968
+            },
+            {
+              "present": false,
+              "at": 1798683734994
+            }
+          ]
+        },
+        "countdownAtClick": "5"
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 (3 of 3, through the product) / D-092: at zero the real overlay's line becomes \"Ready when you are.\" and the overlay IS STILL ON THE PAGE, seconds after its own `confirm` settled — the delivery no longer destroys itself",
+      "pass": true,
+      "detail": {
+        "count": "0",
+        "doneLine": true,
+        "present": true,
+        "upForMs": 10009,
+        "life": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          }
+        ]
+      }
+    },
+    {
+      "name": "§8.1 / AC-05 / T13 (through the product): a trusted Escape on the real overlay takes it off the page and records `dismissed` against the real intervention — and this is the control that makes check 2 of 3 mean something, since the same reader DID see a response once one was given",
+      "pass": true,
+      "detail": {
+        "present": false,
+        "response": "dismissed",
+        "respondedAt": 1798683735307,
+        "life": [
+          {
+            "present": false,
+            "at": 1798683306757
+          },
+          {
+            "present": true,
+            "at": 1798683724968
+          },
+          {
+            "present": false,
+            "at": 1798683734994
+          }
+        ]
+      }
+    },
+    {
+      "name": "session S: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-9",
+        "ok": true
+      }
+    },
+    {
+      "name": "session S → N: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "interventions": 0,
+        "restarted": {
+          "repinned": true,
+          "wokeOk": true,
+          "boot": {
+            "before": null,
+            "after": {
+              "at": 1798683743984,
+              "seq": 1
+            }
+          },
+          "realRestart": true
+        }
+      }
+    },
+    {
+      "name": "prefs (session P, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "session P: a Strict session starts",
+      "pass": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "name": "session P: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session P: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT"
+      }
+    },
+    {
+      "name": "session P: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 88237,
+        "drift": {
+          "accumulatedMs": 86125,
+          "episodeId": "639ecec4-4e25-44b1-9ac2-f37579ec6037",
+          "phase": "DRIFTED",
+          "since": 1798683836053
+        }
+      }
+    },
+    {
+      "name": "session P: the rung-3 overlay is standing on the drifted page before the removal under test — the control without which \"it came down\" proves nothing",
+      "pass": true,
+      "detail": {
+        "delivered": true,
+        "present": true,
+        "levels": [
+          1,
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "name": "ADR-0011 / OVERLAY_SPEC §2.1: a session that stops being ACTIVE takes its overlay off the page — the user paused, so the question goes with the session",
+      "pass": true,
+      "detail": {
+        "pauseReply": true,
+        "sessionState": "PAUSED",
+        "overlayPresentAfterPause": false,
+        "overlayPendingAfterPause": null,
+        "record": {
+          "level": 3,
+          "response": null
+        },
+        "life": [
+          {
+            "present": false,
+            "at": 1798683838037
+          },
+          {
+            "present": true,
+            "at": 1798684256203
+          },
+          {
+            "present": false,
+            "at": 1798684259357
+          }
+        ]
+      }
+    },
+    {
+      "name": "ADR-0011: and NOTHING is recorded for it — a removal the state asked for is not an answer, so the intervention carries no `dismissed` the user never gave. (The control for this reading is session S, where the same reader on the same field DID see `dismissed` after a real Escape.)",
+      "pass": true,
+      "detail": {
+        "level": 3,
+        "response": null
+      }
+    },
+    {
+      "name": "session P: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-16",
+        "ok": true
+      }
+    },
+    {
+      "name": "session P → A: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "interventions": 0,
+        "restarted": {
+          "repinned": true,
+          "wokeOk": true,
+          "boot": {
+            "before": null,
+            "after": {
+              "at": 1798684269184,
+              "seq": 1
+            }
+          },
+          "realRestart": true
+        }
+      }
+    },
+    {
+      "name": "prefs (session A, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "session A: a Strict session starts",
+      "pass": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "name": "session A: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session A: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT"
+      }
+    },
+    {
+      "name": "session A: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 88249,
+        "drift": {
+          "accumulatedMs": 86137,
+          "episodeId": "dd7a62ef-e3aa-4f7b-82d3-a310eb1b66e1",
+          "phase": "DRIFTED",
+          "since": 1798684361250
+        }
+      }
+    },
+    {
+      "name": "session A: the rung-3 overlay is standing on the drifted page before the removal under test — the control without which \"it came down\" proves nothing",
+      "pass": true,
+      "detail": {
+        "delivered": true,
+        "present": true,
+        "levels": [
+          1,
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "name": "ADR-0011 / D-104: an intervention answered from ANOTHER surface — the side panel's own `intervention.respond`, for the very intervention the overlay is standing for — takes the overlay off the page, so the page is not left asking a question that has been answered",
+      "pass": false,
+      "detail": {
+        "checkInId": "cbe3be83-c104-4229-954c-f1b990ee41a6",
+        "respondReply": true,
+        "snapshotLevel": 3,
+        "sessionStateAfterAnswer": "ACTIVE",
+        "overlayPresentAfterAnswer": true,
+        "overlayPendingAfterAnswer": {
+          "documentId": "B3EB489A5AF499E210E0361704998F4E",
+          "expiresAt": 1798684901283,
+          "interventionId": "cbe3be83-c104-4229-954c-f1b990ee41a6",
+          "nonce": "aa32aa77-1222-4f64-bb3c-28faa7cb4493",
+          "origin": "http://shop.localhost/*",
+          "tabId": 391018522
+        },
+        "record": {
+          "level": 3,
+          "response": "continue",
+          "respondedAt": 1798684784462
+        },
+        "answeredAt": 1798684784459,
+        "life": [
+          {
+            "present": false,
+            "at": 1798684363235
+          },
+          {
+            "present": true,
+            "at": 1798684781293
+          }
+        ]
+      }
+    },
+    {
+      "name": "ADR-0011 / D-104: and the record carries the answer the user really gave — `continue` from the panel, NOT a `dismissed` written over it by the removal, and timed to the answer rather than to a later TTL",
+      "pass": true,
+      "detail": {
+        "level": 3,
+        "response": "continue",
+        "respondedAt": 1798684784462
+      }
+    },
+    {
+      "name": "session A: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-23",
+        "ok": true
+      }
+    },
+    {
+      "name": "session A → N: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "interventions": 0,
+        "restarted": {
+          "repinned": true,
+          "wokeOk": true,
+          "boot": {
+            "before": null,
+            "after": {
+              "at": 1798684794134,
+              "seq": 1
+            }
+          },
+          "realRestart": true
+        }
+      }
+    },
+    {
+      "name": "prefs (session N, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 7,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "variance 6: the harness can open T9's window deliberately — a wrapper that navigates the tab after call 1 and before call 2, with the real executeScript called through",
+      "pass": true,
+      "detail": {
+        "wrapped": true
+      }
+    },
+    {
+      "name": "session N: a Strict session starts",
+      "pass": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "name": "session N: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session N: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT"
+      }
+    },
+    {
+      "name": "session N: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 88245,
+        "drift": {
+          "accumulatedMs": 86241,
+          "episodeId": "74d2234d-30fc-4544-bbc4-b037b7864b70",
+          "phase": "DRIFTED",
+          "since": 1798684886206
+        }
+      }
+    },
+    {
+      "name": "§8.5: the race really happened — call 1 returned a documentId, the harness replaced the document, and call 2 then ran against a document that was gone (and Chrome rejected it by name)",
+      "pass": true,
+      "detail": [
+        {
+          "call": 1,
+          "documentId": "CDE6202567493B8DCA9E2FB219873694",
+          "at": 1798685306362
+        },
+        {
+          "navigated": true,
+          "at": 1798685307949
+        },
+        {
+          "call": 2,
+          "rejected": "No document with id CDE6202567493B8DCA9E2FB219873694 in tab with id 391018528",
+          "at": 1798685307954
+        }
+      ]
+    },
+    {
+      "name": "§8.5 / T9 / B-017 H2: the intervention whose overlay lost the race is recorded `dismissed` — and the overlay is nowhere, so call 2 landed in call 1's document or in nothing, never in the new one",
+      "pass": true,
+      "detail": {
+        "waitedMs": 212657,
+        "raceLog": [
+          {
+            "call": 1,
+            "documentId": "CDE6202567493B8DCA9E2FB219873694",
+            "at": 1798685306362
+          },
+          {
+            "navigated": true,
+            "at": 1798685307949
+          },
+          {
+            "call": 2,
+            "rejected": "No document with id CDE6202567493B8DCA9E2FB219873694 in tab with id 391018528",
+            "at": 1798685307954
+          }
+        ],
+        "record": {
+          "sessionId": "63ba9c8c-b22d-4f4a-8078-cba221612348",
+          "id": "92626d1a-6eba-4bd2-837d-ebd5fc062040",
+          "episodeId": "74d2234d-30fc-4544-bbc4-b037b7864b70",
+          "level": 3,
+          "createdAt": 1798685306208,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ],
+          "response": "dismissed",
+          "respondedAt": 1798685307974
+        },
+        "records": [
+          {
+            "level": 3,
+            "response": "dismissed",
+            "respondedAt": 1798685307974
+          },
+          {
+            "level": 1
+          },
+          {
+            "level": 1
+          }
+        ],
+        "overlayPendingAfter": null,
+        "overlayOnPage": false,
+        "diagCodes": [
+          "E_INJECT_FAILED",
+          "E_OVERLAY_DISMISSED"
+        ]
+      }
+    },
+    {
+      "name": "§8.5: exactly one dismissal is recorded for it — `recordDismissal` refuses a record that already carries a response, so whichever of the two paths arrives second writes nothing",
+      "pass": true,
+      "detail": [
+        {
+          "level": 3,
+          "response": "dismissed",
+          "respondedAt": 1798685307974
+        },
+        {
+          "level": 1
+        },
+        {
+          "level": 1
+        }
+      ]
+    },
+    {
+      "name": "§8.5: no stale `overlay.pending` is left behind — the nonce for an overlay that never mounted is forgotten, so nothing can be answered against it later",
+      "pass": true,
+      "detail": {
+        "pending": null
+      }
+    },
+    {
+      "name": "§8.5 / §9: the shell recorded the race with its own code, and the user is told nothing about it because `dismissed` is the outcome they already see",
+      "pass": true,
+      "detail": [
+        "E_INJECT_FAILED",
+        "E_OVERLAY_DISMISSED"
+      ]
+    },
+    {
+      "name": "§8.10: the record for an overlay that never ran does NOT claim the channel — `deliveredVia` names the notification and not the overlay",
+      "pass": true,
+      "detail": {
+        "deliveredVia": [
+          "badge",
+          "panel",
+          "notification"
+        ]
+      }
+    },
+    {
+      "name": "session N: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-29",
+        "ok": true
+      }
+    },
+    {
+      "name": "session N → Q: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "interventions": 0,
+        "restarted": {
+          "repinned": true,
+          "wokeOk": true,
+          "boot": {
+            "before": null,
+            "after": {
+              "at": 1798685324649,
+              "seq": 1
+            }
+          },
+          "realRestart": true
+        }
+      }
+    },
+    {
+      "name": "prefs (session Q, strict, overlay off): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": false,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "recoveryThresholdSec": 10,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12,
+          "overlay": {
+            "enabled": false,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          }
+        }
+      }
+    },
+    {
+      "name": "session Q: a Strict session starts with the overlay switched off",
+      "pass": true,
+      "detail": {
+        "ok": true
+      }
+    },
+    {
+      "name": "§8.2 / AC-24 / D-098 / D-102: a Strict session whose overlay is switched off is told the sentence it can ACT on — `overlay_disabled`, not the sound's — as soon as the session exists",
+      "pass": true,
+      "detail": {
+        "snapshot": [
+          {
+            "at": 1798685331714,
+            "code": "overlay_disabled"
+          }
+        ],
+        "panel": [
+          "Full-page reminders are turned off, so that check-in arrived as a notification."
+        ]
+      }
+    },
+    {
+      "name": "session Q: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session Q: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT"
+      }
+    },
+    {
+      "name": "session Q: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 84245,
+        "drift": {
+          "accumulatedMs": 84014,
+          "episodeId": "10787f33-159a-46f7-9be2-4e81613465e1",
+          "phase": "DRIFTED",
+          "since": 1798685421732
+        }
+      }
+    },
+    {
+      "name": "§8.2 / AC-24: the rung-3 check-in of a session that cannot host an overlay CLAMPS — its third repeat, which Strict's ladder decides at rung 3, is delivered at level 1 with no overlay anywhere",
+      "pass": true,
+      "detail": {
+        "waitedMs": 210535,
+        "policy": {
+          "deliveredAt": [
+            1798685425763,
+            1798685635757,
+            1798685845754
+          ],
+          "lastDeliveredAt": 1798685845754,
+          "level": 1,
+          "repeatsByEpisode": {
+            "10787f33-159a-46f7-9be2-4e81613465e1": 3
+          },
+          "sessionCount": 3
+        },
+        "pendingSeen": [
+          {
+            "level": 1,
+            "clampedFrom": null
+          },
+          {
+            "level": 1,
+            "clampedFrom": null
+          },
+          {
+            "level": 1,
+            "clampedFrom": null
+          }
+        ],
+        "pendingKeys": [
+          "attemptedAt",
+          "createdAt",
+          "episodeId",
+          "host",
+          "interventionId",
+          "level",
+          "seenAt",
+          "tabId"
+        ],
+        "records": [
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          }
+        ],
+        "notifications": 3,
+        "notices": [
+          "overlay_disabled"
+        ],
+        "panelNotices": [
+          "Full-page reminders are turned off, so that check-in arrived as a notification."
+        ],
+        "overlayPending": null
+      }
+    },
+    {
+      "name": "§8.2 / AC-24: it still delivers — three notifications were really created, three records were written, the cap was spent three times, and no overlay was ever put on a page",
+      "pass": true,
+      "detail": {
+        "waitedMs": 210535,
+        "policy": {
+          "deliveredAt": [
+            1798685425763,
+            1798685635757,
+            1798685845754
+          ],
+          "lastDeliveredAt": 1798685845754,
+          "level": 1,
+          "repeatsByEpisode": {
+            "10787f33-159a-46f7-9be2-4e81613465e1": 3
+          },
+          "sessionCount": 3
+        },
+        "pendingSeen": [
+          {
+            "level": 1,
+            "clampedFrom": null
+          },
+          {
+            "level": 1,
+            "clampedFrom": null
+          },
+          {
+            "level": 1,
+            "clampedFrom": null
+          }
+        ],
+        "pendingKeys": [
+          "attemptedAt",
+          "createdAt",
+          "episodeId",
+          "host",
+          "interventionId",
+          "level",
+          "seenAt",
+          "tabId"
+        ],
+        "records": [
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          }
+        ],
+        "notifications": 3,
+        "notices": [
+          "overlay_disabled"
+        ],
+        "panelNotices": [
+          "Full-page reminders are turned off, so that check-in arrived as a notification."
+        ],
+        "overlayPending": null
+      }
+    },
+    {
+      "name": "§8.2: every one of those records is honest about what carried it — level 1, `deliveredVia` naming the notification, and never the overlay",
+      "pass": true,
+      "detail": [
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "§8.2 / D-101: ONE ladder sentence for the whole session — the clamp site stays silent while `overlay_disabled` is already standing, so the panel does not also carry the sound's notice, which the user could do nothing about",
+      "pass": true,
+      "detail": [
+        "overlay_disabled"
+      ]
+    },
+    {
+      "name": "session Q: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-overlay-35",
+        "ok": true
+      }
+    },
+    {
+      "name": "§8.6 / AC-16: nothing the overlay ran against is persisted — no page title, no URL, no path, no port anywhere the product stores, across storage.local, storage.session, SessionRecords, segments and InterventionRecords",
+      "pass": true,
+      "detail": {
+        "bytes": 2081,
+        "found": [],
+        "taskLabelInStorage": true
+      }
+    },
+    {
+      "name": "§8.6: the overlay's own words reached the page and not storage — with showTaskLabel off the task label never entered a page's DOM, and the nonce the rig minted is in no store",
+      "pass": true,
+      "detail": {
+        "nonceStored": false
+      }
+    },
+    {
+      "name": "the harness leaves no key of its own behind in the extension's storage",
+      "pass": true,
+      "detail": [
+        "diag.boot",
+        "ui.snapshot"
+      ]
+    },
+    {
+      "name": "no panel command went unanswered during the run",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "the panel page threw nothing during the run",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "the ACTIVE_INPUT signal the drift rule needs was supplied for the whole run, on both paths the shell reads it from",
+      "pass": true,
+      "detail": {
+        "dispatchAvailable": true,
+        "pins": 156,
+        "failures": 0,
+        "realStates": [
+          "idle"
+        ]
+      }
+    }
+  ],
+  "skips": [
+    {
+      "name": "the host-permission prompt (OVERLAY_SPEC §7.2)",
+      "reason": "`permissions.request` needs a real user gesture and shows Chrome's own dialog, which no automated test can drive. This run uses a VARIANT BUILD whose manifest grants the same two patterns at install (summary.variantBuild), and asserts the grant through `permissions.contains`. The prompt itself, and `permissions.onRemoved` flipping the preference back off, stay owner checks."
+    },
+    {
+      "name": "prefers-reduced-motion against the real OS setting (OVERLAY_SPEC §7.4)",
+      "reason": "The media query can be emulated; the OS setting cannot. The overlay has no appearance transition in either setting, so there is nothing to suppress — which is a code fact, not a browser measurement."
+    },
+    {
+      "name": "the <dialog> contention fallback (`dialog.open = true`)",
+      "reason": "showModal() does not throw on Chrome Chrome/159.0.8154.113 when the page already has a modal open, so the fallback branch was not reached. See the findings."
+    },
+    {
+      "name": "whether a hostile page can make the overlay unusable by SCRIPT",
+      "reason": "Page script can remove the host element in two lines. SECURITY T17/T18 accept that as residual and D-095 records the decision not to ship a re-insertion loop. Nothing here claims otherwise."
+    },
+    {
+      "name": "a level-2 delivery",
+      "reason": "Level 2 names the sound, which is Day 17. Every rung-2 decision in this run clamped, which is what ADR-0009 says it must do and what session Q measures."
+    }
+  ],
+  "errors": [
+    "check failed: D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break",
+    "check failed: ADR-0011 / D-104: an intervention answered from ANOTHER surface — the side panel's own `intervention.respond`, for the very intervention the overlay is standing for — takes the overlay off the page, so the page is not left asking a question that has been answered"
+  ],
+  "notes": [
+    "AC-10 attribution, stated precisely: a content script runs inside the page's own renderer, so its requests appear on the PAGE target's Network domain and not on a target of their own. The initiator stack of an injected function carries no script URL, so a request cannot be attributed to overlay.js by URL. What is asserted is therefore that the page made NO request beyond its own document while the overlay lived, on pages that make none of their own — with the control above proving an isolated-world request is visible there at all.",
+    "THE MEASURED LIFE OF THE OVERLAY ON THE PAGE (ADR-0011's whole subject): still on the page 2144 ms after it appeared and after its own `confirm` had settled, waiting for the user. Before ADR-0011 this read 21 ms, 6 ms and 8 ms across three runs.",
+    "WHAT §8.2 CANNOT ASSERT, named rather than glossed: `clampedFrom` reaches no surface a test can read. `ActiveState.pending` does not carry it (src/core/session/reducer.ts, the `pending` literal in `alertNow`), `InterventionRecord` has no field for it (DATA_MODEL §2), and the snapshot does not publish it, so a clamp from rung 3 and a clamp from rung 2 are indistinguishable in storage. The clamp is asserted above by the level that was delivered and the channel that was not. What would settle it is persisting the decision — a `clampedFrom` on the record, or a diag code at the clamp — neither of which exists today."
+  ]
+}
+note: AC-10 attribution, stated precisely: a content script runs inside the page's own renderer, so its requests appear on the PAGE target's Network domain and not on a target of their own. The initiator stack of an injected function carries no script URL, so a request cannot be attributed to overlay.js by URL. What is asserted is therefore that the page made NO request beyond its own document while the overlay lived, on pages that make none of their own — with the control above proving an isolated-world request is visible there at all.
+note: THE MEASURED LIFE OF THE OVERLAY ON THE PAGE (ADR-0011's whole subject): still on the page 2144 ms after it appeared and after its own `confirm` had settled, waiting for the user. Before ADR-0011 this read 21 ms, 6 ms and 8 ms across three runs.
+note: WHAT §8.2 CANNOT ASSERT, named rather than glossed: `clampedFrom` reaches no surface a test can read. `ActiveState.pending` does not carry it (src/core/session/reducer.ts, the `pending` literal in `alertNow`), `InterventionRecord` has no field for it (DATA_MODEL §2), and the snapshot does not publish it, so a clamp from rung 3 and a clamp from rung 2 are indistinguishable in storage. The clamp is asserted above by the level that was delivered and the channel that was not. What would settle it is persisting the decision — a `clampedFrom` on the record, or a diag code at the clamp — neither of which exists today.
+FINDING: The `<dialog>` contention fallback (`dialog.open = true`, src/content/overlay.ts) was NOT exercised by this run. Chrome Chrome/159.0.8154.113 stacks modal dialogs, so showModal() does not throw when the page already has one open, which was the route OVERLAY_SPEC §7 expected to reach it. The hit test above distinguishes the two branches — the fallback renders in normal flow, where the page's max-z-index cover would win — and it reports the top-layer branch in every case measured. What would settle the fallback is a document state in which showModal() really throws (a detached document, or a Chrome that refuses a second modal); neither is reachable from here. Until then the fallback's rendering is unproven in a browser and its unit tests are what stand behind it.
+FINDING: NOT COVERED, and not dressed up as covered: a hostile page can remove the overlay's host element in two lines of script. Nothing in this file tests that, because nothing in the product prevents it — SECURITY T17/T18 accept it as residual and D-095 records the architect's decision not to ship a re-insertion loop inside someone else's page. The §7.1 checks above are about page CSS and the top layer only.
+FINDING: D-098 / D-101, measured: a STRICT session raises a ladder notice at session start even when the overlay is switched ON and the host permission is held — this run's own session S went on to deliver a real level-3 overlay, and the notice it raised at start was ["alert_channel_unavailable"]. The mechanism is in `sw.ts`: `deliverableChannels()` can only add `overlay` when `lastObservation` is non-null and `hostGrant` matches that observation's host, and the observation pipeline is gated on an ACTIVE session — so at `session.start` there is never an observation to compute the overlay's availability from, `ladderCapped` is therefore true, and `addNotice` is idempotent so the sentence is never corrected once the channel becomes available seconds later. With the overlay on, `ladderNotice`'s first branch needs `!overlayEnabled`, so the sentence the user gets is the SOUND's — `alert_channel_unavailable` — which is D-098's own definition of the wrong sentence: it names a channel that does not exist in this version and that the user can do nothing about.
+FINDING: Observed in run 1 of this suite, reported and NOT isolated: after `data.deleteAll`, every IndexedDB write for the rest of that worker evaluation failed. Two later sessions delivered their check-ins, counted them and showed their notifications, and wrote no segments and no InterventionRecords at all, with `E_FX_SEGMENT`, `E_FX_INTERVENTION` and `E_CARRY_READ_FAILED` in the diag. A user who deletes their data and keeps working would record nothing until the worker is next evaluated. Whether that is the intended cost of deleting the database or a defect is not something this file establishes; what it establishes is the behaviour, which is why this suite now restarts the worker after a delete-all.
+SKIPPED: the host-permission prompt (OVERLAY_SPEC §7.2) — `permissions.request` needs a real user gesture and shows Chrome's own dialog, which no automated test can drive. This run uses a VARIANT BUILD whose manifest grants the same two patterns at install (summary.variantBuild), and asserts the grant through `permissions.contains`. The prompt itself, and `permissions.onRemoved` flipping the preference back off, stay owner checks.
+SKIPPED: prefers-reduced-motion against the real OS setting (OVERLAY_SPEC §7.4) — The media query can be emulated; the OS setting cannot. The overlay has no appearance transition in either setting, so there is nothing to suppress — which is a code fact, not a browser measurement.
+SKIPPED: the <dialog> contention fallback (`dialog.open = true`) — showModal() does not throw on Chrome Chrome/159.0.8154.113 when the page already has a modal open, so the fallback branch was not reached. See the findings.
+SKIPPED: whether a hostile page can make the overlay unusable by SCRIPT — Page script can remove the host element in two lines. SECURITY T17/T18 accept that as residual and D-095 records the decision not to ship a re-insertion loop. Nothing here claims otherwise.
+SKIPPED: a level-2 delivery — Level 2 names the sound, which is Day 17. Every rung-2 decision in this run clamped, which is what ADR-0009 says it must do and what session Q measures.
+FAILED: D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break
+FAILED: ADR-0011 / D-104: an intervention answered from ANOTHER surface — the side panel's own `intervention.respond`, for the very intervention the overlay is standing for — takes the overlay off the page, so the page is not left asking a question that has been answered
+checks: 100/102, skips: 5
+EXIT=1

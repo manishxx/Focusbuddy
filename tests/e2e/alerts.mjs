@@ -1,7 +1,8 @@
 // Day 15 e2e, real Chrome: the intervention policy (ALERT_SPEC v1.2 §7) end to end.
 //
-// Three real sessions in one Chrome, one profile, the real clock. What each proves, and
-// what a BROKEN product would do instead:
+// Four real sessions in one Chrome, one profile, the real clock (session D was added on
+// Day 17 and costs one start and one stop). What each proves, and what a BROKEN product
+// would do instead:
 //
 //   R  §4.4 / D-080 — a check-in that was really ATTEMPTED and whose worker then died is
 //      settled as a delivery: the record is written, every counter moves, the cooldown is
@@ -39,10 +40,23 @@
 //
 // Also here, because §7 asks for them and they are cheap beside what is already running:
 //   * D-067 / D-072 — the ladder notice reaches the PANEL in a Strict session, and no such
-//     notice appears in the Gentle one. Which sentence a Strict session gets is D-098's:
-//     on this profile it is `overlay_disabled`, the gap the user can act on (D-102).
+//     notice appears in the Gentle one. Which sentence a Strict session gets is D-115's:
+//     **the highest rung the user has given up**. On this profile that is
+//     `overlay_disabled` — the overlay preference is off and the host permission is not
+//     held, while the sound is on and deliverable (D-102).
 //     Broken (the shape the notice was written to catch): a Strict user whose ladder stops
-//     at level 1 is never told, which is the invisible under-service §0 forbids.
+//     short is never told, which is the invisible under-service §0 forbids.
+//   * D-114 / D-117 — and the other half of the same rule, added on Day 17: a Strict
+//     session whose SOUND is switched off, with the overlay on, is told `sound_disabled`
+//     ("Check-in sounds are turned off…") **before its first check-in**. That sentence
+//     replaces the retired one, which claimed the build had no sound at all and from today
+//     would tell that user something false about their own setting; and the timing is the
+//     D-117 fix, which made the gate ask "is any rung of this ladder undeliverable" rather
+//     than "is the top rung unreachable". Under the old gate this user heard nothing until
+//     a rung-2 repeat had already been delivered as rung 1. Session D drives it, LAST in
+//     the run (see its own comment for why), and it is the counterpart to session C's
+//     sentence: the same two readers, the same moment of a session's life, one preference
+//     different, and a different sentence out.
 //   * FR-I5 — the check-in notification is created with the buttons this build offers and
 //     the real `chrome.notifications.onButtonClicked` listener in `sw.ts` is run for each
 //     of them. "Back to task" records the response and focuses the last relevant tab
@@ -74,10 +88,15 @@
 //     one worker.
 //   * `Alt+Shift+M`: `chrome.commands` has no programmatic trigger. It is an owner check
 //     (tests/manual/OWNER_CHECKS.md). `mute.set` through the router is covered here.
-//   * Levels 2 and 3 are decided but never delivered on this build, so what a user would
-//     see at those levels cannot be asserted (ALERT_SPEC §6). The CLAMP is visible only
-//     through its consequence — the level-1 repeat copy on a Strict repeat — because no
-//     decision, and no `clampedFrom`, is persisted anywhere.
+//   * **Level 3** is decided but never delivered on this profile — the overlay needs a host
+//     permission this build does not hold — so what a user would see at level 3 cannot be
+//     asserted here (ALERT_SPEC §6); `tests/e2e/overlay.mjs` drives it on a variant build.
+//     The CLAMP is visible only through its consequence, because no decision and no
+//     `clampedFrom` is persisted anywhere.
+//     **Level 2 is delivered from Day 17** (D-116) and is asserted below — the record, the
+//     snapshot and the offscreen document's own answer. What CANNOT be asserted is that
+//     anybody heard it: AUDIO_SPEC §6 makes audibility an owner check, in those words, and
+//     nothing in this file claims otherwise.
 //   * WHY a check-in was held back. `decideAlert` names every silence (§1.2), but nothing
 //     writes that reason to storage, a diag or the snapshot, so from outside the product
 //     `cooldown`, `session_cap` and `hourly_cap` are indistinguishable. Session C
@@ -120,6 +139,19 @@
 //      reducer, the stamp, the persist order, the startup settle and the restart are all
 //      real; the wrapper is uninstalled by the restart itself and re-installed afterwards
 //      without the hold.
+//   3. `chrome.offscreen.createDocument` and `chrome.runtime.sendMessage` are WRAPPED the
+//      same way — called through, never replaced — because the two facts AUDIO_SPEC §6.6
+//      asks for reach no surface a test can read otherwise. `chrome.runtime.getContexts`
+//      reports that an OFFSCREEN_DOCUMENT exists and its url, and carries **no reason**;
+//      and the document's reply, which is where `contextState` lives, is consumed inside
+//      `createOffscreenAudio` and never persisted — only its `ok` survives, as the
+//      `"sound"` in `deliveredVia`. So the wrappers record the arguments the product
+//      really passed and the answer it really got. BOTH carry a positive control: after
+//      the product's own delivery has been asserted, the harness makes the same two calls
+//      itself and the same log records them, so an observer that was wired up wrongly
+//      fails instead of reporting an empty world. Neither wrapper survives a worker
+//      restart, so both go on after session R's restart, before the session that delivers
+//      level 2, and their presence is asserted there.
 //
 // Nothing in `src/` learns about the harness. No new runtime dependency. Pages come from
 // a local HTTP server on 127.0.0.1 with `*.localhost` hosts, which Chrome resolves to
@@ -341,6 +373,81 @@ try {
       };
       return { wrapped: chrome.notifications.create !== real, holdAlerts: holdAlerts === true };
     }, hold);
+
+  // ---- patch 3: the sound spies (see the header) ----
+  const SOUND_LOG_KEY = "__fb_e2e_sound";
+  /**
+   * Wraps the two calls the level-2 delivery makes out of the service worker.
+   *
+   * `chrome.offscreen.createDocument` — recorded with its `reasons` and `justification`,
+   * which is the only way to assert AUDIO_SPEC §3/§5's "the reason is AUDIO_PLAYBACK and
+   * there is no other": `chrome.runtime.getContexts` answers with the document's type and
+   * url and no reason at all (probed in this browser).
+   *
+   * `chrome.runtime.sendMessage` — recorded with the message and the reply. The reply is
+   * the offscreen document's own answer, and it is the only place `contextState` is ever
+   * visible: `createOffscreenAudio` reads it, keeps `ok`, and throws the rest away, so
+   * `deliveredVia` carries the verdict and not the evidence. A rejection is recorded too,
+   * because "the document did not answer" and "the document answered no" are the two
+   * refusals AUDIO_SPEC §4 insists the record must tell apart.
+   *
+   * Both log into `chrome.storage.session`, which survives a worker restart; the wrappers
+   * themselves do not, which is why this is called again after session R's restart. The
+   * key is removed from the extension's storage at the end of the run like the other one.
+   */
+  const installSoundSpies = () =>
+    swEval(async () => {
+      const KEY = "__fb_e2e_sound";
+      const log = async (entry) => {
+        const got = await chrome.storage.session.get(KEY);
+        await chrome.storage.session.set({ [KEY]: [...(got[KEY] ?? []), { ...entry, at: Date.now() }] });
+      };
+      if (globalThis.__fbRealCreateDoc === undefined)
+        globalThis.__fbRealCreateDoc = chrome.offscreen.createDocument.bind(chrome.offscreen);
+      if (globalThis.__fbRealSend === undefined)
+        globalThis.__fbRealSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+      const realCreate = globalThis.__fbRealCreateDoc;
+      const realSend = globalThis.__fbRealSend;
+      chrome.offscreen.createDocument = async (options) => {
+        try {
+          const out = await realCreate(options);
+          await log({
+            call: "createDocument",
+            reasons: options?.reasons ?? null,
+            justification: options?.justification ?? null,
+            url: options?.url ?? null,
+            ok: true,
+          });
+          return out;
+        } catch (e) {
+          // Chrome rejects a second `createDocument` while one is open, and the adapter
+          // treats that as the expected answer (AUDIO_SPEC §3). Recorded, not swallowed.
+          await log({
+            call: "createDocument",
+            reasons: options?.reasons ?? null,
+            justification: options?.justification ?? null,
+            ok: false,
+            rejected: String(e?.message ?? e),
+          });
+          throw e;
+        }
+      };
+      chrome.runtime.sendMessage = async (message) => {
+        try {
+          const reply = await realSend(message);
+          await log({ call: "sendMessage", kind: message?.kind ?? null, tone: message?.tone ?? null, reply });
+          return reply;
+        } catch (e) {
+          await log({ call: "sendMessage", kind: message?.kind ?? null, rejected: String(e?.message ?? e) });
+          throw e;
+        }
+      };
+      return {
+        createWrapped: chrome.offscreen.createDocument !== realCreate,
+        sendWrapped: chrome.runtime.sendMessage !== realSend,
+      };
+    });
+  const soundLog = () => page.evaluate(async (k) => (await chrome.storage.session.get(k))[k] ?? [], SOUND_LOG_KEY);
 
   // ---- the panel: the only surface the "user" touches ----
   const page = await browser.newPage();
@@ -697,9 +804,10 @@ try {
     panel: panelGentle.notices,
   };
   check(
-    "D-067: a GENTLE session raises no alert_channel_unavailable notice, in the snapshot or the panel (the other half of session C)",
-    !(noticesGentle?.notices ?? []).some((n) => n.code === "alert_channel_unavailable") &&
-      !panelGentle.notices.includes(bank["notice.alert_channel_unavailable"]),
+    "D-067 / D-117: a GENTLE session raises NO ladder notice at all — neither `sound_disabled` nor `overlay_disabled`, in the snapshot or in the panel's words — and the widened gate does not change that, because Gentle's ladder is rung 1 and rung 1 is the notification (the other half of session C, which IS told something by these same two readers)",
+    !(noticesGentle?.notices ?? []).some((n) => n.code === "sound_disabled" || n.code === "overlay_disabled") &&
+      !panelGentle.notices.includes(bank["notice.sound_disabled"]) &&
+      !panelGentle.notices.includes(bank["notice.overlay_disabled"]),
     summary.steps.gentleNotices,
   );
 
@@ -1075,17 +1183,103 @@ try {
   check("session R: the session stops cleanly", stoppedR?.ok === true, stoppedR);
   await closeWindow(driveR.win.id);
 
+  // ---- the hour is cleared before session C, deliberately (ADR-0010's carry) -----------
+  //
+  // **Found while retargeting this file, and fixed with the sibling suite's own idiom
+  // rather than by moving a cap.** `carriedPolicy` gives a new session every delivery of the
+  // past hour, read from the InterventionRecords of the SessionRecords that ended inside it.
+  // Session R has just delivered one check-in and session C's caps are at 1 — so if session
+  // R's record is in the store by the time session C starts, session C's hourly cap is spent
+  // before its first check-in is decided, and every AC-06 check below fails behind it.
+  //
+  // That is not a new defect: the carry is ADR-0010 working exactly as written. What is new
+  // is that this file used to win the race. The Day 15 runs recorded `deliveredAt: []` at
+  // session M's start as well — after three deliveries in twenty minutes — so the carry was
+  // empty for every session of those runs, and nothing in the file ever said it had to be.
+  // On this tree it is not: three runs on 2027-01-01 measured session C starting with
+  // session R's delivery already carried, with nothing of this retarget's between the stop
+  // and the start, and the UNMODIFIED Day 16 file fails the same way.
+  //
+  // So the hour is emptied on purpose, with the product's own "Delete all data", which is
+  // what `tests/e2e/overlay.mjs` does between every pair of its sessions and for this exact
+  // reason — its own comment: "so the next session's hourly cap starts from nothing rather
+  // than from the last session's deliveries (ADR-0010's carry)". No cap, no threshold and no
+  // assertion of session C's moves; what changes is that AC-06's silence is attributable to
+  // the cooldown and the caps, which is what those checks say it is, instead of to an hour
+  // that was already spent. Session R's own assertions are all above this line.
+  //
+  // **The worker is restarted afterwards, and overlay.mjs's run 1 is why**: after a
+  // `data.deleteAll` every IndexedDB write failed for the rest of that worker evaluation —
+  // sessions delivered, counted and showed notifications and wrote no records at all. A
+  // restart is what makes a delete-all a clean reset. The boot sequence cannot be compared
+  // across it, because `data.deleteAll` clears `storage.session` and the marker with it, so
+  // the proof is the one overlay.mjs uses: no worker targets after the stop, and a boot
+  // marker written after it.
+  const clearedHour = await send("data.deleteAll", { resetPreferences: false });
+  await settle();
+  const restartH = await restartSw();
+  const storesAfterClear = await readStores();
+  summary.steps.hourCleared = {
+    reply: clearedHour?.ok ?? clearedHour,
+    sessions: storesAfterClear.sessions.length,
+    interventions: storesAfterClear.interventions.length,
+    restart: restartH,
+  };
+  check(
+    "the hour before session C is emptied by the product's own Delete all data, and the worker comes back — so session C's hourly cap starts from nothing rather than from session R's delivery (ADR-0010's carry), which is the attribution AC-06's checks below claim",
+    clearedHour?.ok === true &&
+      storesAfterClear.sessions.length === 0 &&
+      storesAfterClear.interventions.length === 0 &&
+      restartH.wokeOk === true &&
+      restartH.targetsAfterStop === 0 &&
+      Number.isInteger(restartH.boot?.after?.seq) &&
+      restartH.boot.after.at > restartH.boot.stopAt &&
+      restartH.repinned === true,
+    summary.steps.hourCleared,
+  );
+  const spyAfterClear = await installCreateSpy(false);
+  check(
+    "the notification spy is back after that restart, without the hold",
+    spyAfterClear?.holdAlerts === false,
+    spyAfterClear,
+  );
+  const soundSpiesAfterClear = await installSoundSpies();
+  check(
+    "the sound spies are back on the worker that will deliver level 2 — both wrappers in place after the restart",
+    soundSpiesAfterClear?.createWrapped === true && soundSpiesAfterClear?.sendWrapped === true,
+    soundSpiesAfterClear,
+  );
+
   // ====================================================================== session C
   // AC-06 over a real sequence: cooldown, then caps, then a control that proves the
   // sequence was still live.
+  //
+  // The two channel preferences are written explicitly here, and session D at the end of
+  // this file is why: it turns the sound off and the overlay on, and everything session C
+  // asserts — which ladder sentence it gets, and what its rung-2 repeat is delivered at — is
+  // a statement about the opposite pair. Read back by `writePrefs`, and then out of the
+  // worker. (`data.deleteAll` above was sent with `resetPreferences: false`, so preferences
+  // are the one thing it did not touch.)
   const prefsC = await writePrefs(
     {
       driftThresholdSec: 60,
       cooldownMin: { gentle: 10, adaptive: 5, strict: 3 },
       maxPerHour: 1,
       maxPerSession: 1,
+      overlay: { enabled: false, countdownSec: 5, showTaskLabel: false },
+      sound: { enabled: true, tone: "chime", volume: 0.5 },
     },
-    "session C, strict, caps at 1",
+    "session C, strict, caps at 1, sound on, overlay off",
+  );
+  await sleep(5_000); // the same listener, in the other direction
+  const channelPrefsC = await swEval(async () => {
+    const prefs = (await chrome.storage.local.get("prefs")).prefs ?? null;
+    return { sound: prefs?.sound ?? null, overlay: prefs?.overlay ?? null };
+  });
+  check(
+    "session C (the fixture): the worker reads the sound back ON and the overlay OFF, so the sentence asserted below is about a ladder missing exactly one rung, and the level asserted further down is about a deliverable rung 2",
+    channelPrefsC?.sound?.enabled === true && channelPrefsC?.overlay?.enabled === false,
+    channelPrefsC,
   );
   const COOLDOWN_MS = prefsC.cooldownMin.strict * 60_000;
   await pinActive();
@@ -1100,6 +1294,31 @@ try {
   const alertIdC = `fb.alert.${sessionC}`;
   await settle();
 
+  // ---- what the hourly carry handed this session, measured rather than assumed --------
+  // ADR-0010: a session that has just been created inherits the hour before it, and
+  // `carriedPolicy` builds `deliveredAt` from the InterventionRecords of every SessionRecord
+  // that ENDED inside that hour. Session R delivered one check-in a few minutes ago, and
+  // session C's caps are at 1 — so whether this session can deliver at all depends on
+  // whether session R's record was durable by the time the carry read it. Published here
+  // because the AC-06 checks below attribute their silence by elimination and have never
+  // named this as one of the things eliminated.
+  const carriedC = (await activeState())?.policy ?? null;
+  summary.steps.carry = {
+    deliveredAtAtStart: carriedC?.deliveredAt ?? null,
+    lastDeliveredAt: carriedC?.lastDeliveredAt ?? null,
+    sessionCountAtStart: carriedC?.sessionCount ?? null,
+    maxPerHour: prefsC.maxPerHour,
+    maxPerSession: prefsC.maxPerSession,
+  };
+  note(
+    "THE HOURLY CARRY AT SESSION C'S START (ADR-0010), measured rather than assumed: " +
+      `deliveredAt ${JSON.stringify(summary.steps.carry.deliveredAtAtStart)} against maxPerHour ` +
+      `${prefsC.maxPerHour}. Empty is what the delete-all above is for. A NON-empty value here means this ` +
+      "session's hourly cap was spent before its first check-in was decided, and every AC-06 check below " +
+      "then fails for that reason rather than for the cooldown's — which is how this was found: three runs " +
+      "on 2027-01-01 measured one delivery carried from session R, and fourteen checks failed behind it.",
+  );
+
   // ---- D-067 / D-072: the notice reaches the panel, in words ----
   const snapC = await snapshotOf();
   const panelC = await panel();
@@ -1108,23 +1327,30 @@ try {
     panel: panelC.notices,
     mode: snapC?.session?.mode,
   };
-  // **The code this asserts moved on purpose (D-098, D-102), and the assertion did not
-  // drift.** D-067 is still what is under test: a Strict session whose ladder cannot reach
-  // its top rung is told so **as soon as the session exists**, before any check-in, and the
-  // sentence reaches the panel in the bank's own words (D-072).
+  // **The code this asserts has moved twice, on purpose, and the assertion has not
+  // drifted.** D-067 is still what is under test: a Strict session whose ladder has a gap in
+  // it is told so **as soon as the session exists**, before any check-in, and the sentence
+  // reaches the panel in the bank's own words (D-072).
   //
-  // What changed is which sentence that is. On this profile the deliverable set is `{badge,
-  // panel, notification}` — no `sound` (Day 17) and no `overlay`, because the host
-  // permission and `prefs.overlay.enabled` are both off — so the ladder is missing both
-  // channels, and D-098 ruled that the sentence a user gets is the one they can act on.
-  // `overlay_disabled` names something they can change: turning full-page reminders on
-  // brings rung 3 back. `alert_channel_unavailable` names a channel that does not exist in
-  // this version at all, which they can do nothing about, and before D-098 it won every
-  // time — including here — because `sound` is missing from every set a shipped build can
-  // produce. D-102 moved this assertion to the code that is now correct for this build.
+  // What changed is which sentence that is, and why.
+  //
+  // D-102 moved it off the sound's sentence and onto `overlay_disabled`, on D-098's reason:
+  // the sound's sentence named a channel no build had, which the user could do nothing
+  // about, so "the actionable sentence wins" decided it. **Day 17 voided that reason**
+  // (D-115): the sound exists now, the only way it is missing is that the user switched it
+  // off, and both sentences are actionable. The ordering survives on a better principle —
+  // **the sentence names the highest rung the user has given up** — which is why the code
+  // this check looks for did not change when its justification did.
+  //
+  // On this profile the deliverable set is `{badge, panel, notification, sound}`: the sound
+  // preference is on and the offscreen API is there, and `overlay` is absent because both
+  // the host permission and `prefs.overlay.enabled` are off (asserted above, in the worker).
+  // So the ladder is missing exactly one channel, rung 3's, and there is only one sentence
+  // that is true. Session D above is where the other branch is measured.
   check(
-    "D-067/D-098: a STRICT session, whose ladder cannot reach its top rung on this build, raises overlay_disabled — the actionable gap — as soon as the session exists",
-    (snapC?.notices ?? []).some((n) => n.code === "overlay_disabled"),
+    "D-067 / D-102 / D-115: a STRICT session, whose ladder cannot reach rung 3 on this profile, raises `overlay_disabled` — the highest rung this user has given up — as soon as the session exists, and NOT a second sentence about the sound, which is on",
+    (snapC?.notices ?? []).some((n) => n.code === "overlay_disabled") &&
+      !(snapC?.notices ?? []).some((n) => n.code === "sound_disabled"),
     summary.steps.strictNotice.snapshot,
   );
   check(
@@ -1151,7 +1377,7 @@ try {
     summary.steps.strictFirst,
   );
   check(
-    "§3 / §5.2: Strict's first rung is level 1, which is all this build can deliver, so the user sees the level-1 copy — levels 2 and 3 are decided and never delivered (ALERT_SPEC §6)",
+    "§3 / §5.2: Strict's first rung is level 1 — the notification — so the user sees the level-1 copy, and nothing above it has been decided yet",
     firstC.value?.policy?.level === 1 && firstCreatesC[0]?.message === bank["nudge.l1"][0].replace("{task}", TASK),
     { level: firstC.value?.policy?.level, message: firstCreatesC[0]?.message },
   );
@@ -1235,21 +1461,205 @@ try {
       secondC.value?.policy?.repeatsByEpisode?.[driveC.episodeId] === 2,
     summary.steps.capsLifted,
   );
+  // **Retargeted for Day 17 (D-116), and this one was found by running it.** The check here
+  // asserted `nudge.repeat` — "Still away from {task}. Come back whenever you're ready." —
+  // and it measured `alert.l2.body.noNext` instead. That is not a regression and not new
+  // code: `alertCopy` in the reducer branches on `level >= 2` FIRST and only then asks
+  // whether this is a repeat, so the repeat copy has always belonged to level 1 alone. It
+  // won every time until today for the same reason everything else in this retarget
+  // changed — no shipped build could deliver rung 2, so every repeat was a level-1 repeat.
+  //
+  // §1.3 is still what is under test, and it still holds: the escalated repeat does not open
+  // a fresh conversation. What it opens is the level-2 one, which is a different sentence
+  // from the opening nudge and says so — a different title, `requireInteraction`, and
+  // Chrome's priority 2. `alert.l2.body.noNext` rather than `alert.l2.body` because this
+  // draft carries no next step; the reducer picks between them on exactly that, so the
+  // assertion below would fail loudly if the draft ever gained one.
   check(
-    "§1.3: a repeat inside the same episode does not open a fresh conversation — it is the repeat copy, not the opening one",
-    secondCreates[1]?.message === bank["nudge.repeat"].replace("{task}", TASK) &&
-      secondCreates[1]?.message !== secondCreates[0]?.message,
-    { first: secondCreates[0]?.message, repeat: secondCreates[1]?.message },
+    "§1.3 / D-116: the repeat that escalates to rung 2 does not open a fresh conversation — it is the LEVEL-2 copy (`alert.l2.title` / `alert.l2.body.noNext`), carrying the task label, and it is neither the opening nudge nor a second copy of it",
+    secondCreates[1]?.message === bank["alert.l2.body.noNext"].replace("{task}", TASK) &&
+      secondCreates[1]?.title === bank["alert.l2.title"] &&
+      secondCreates[1]?.message !== secondCreates[0]?.message &&
+      !bank["nudge.l1"].some((v) => v.replace("{task}", TASK) === secondCreates[1]?.message),
+    { first: secondCreates[0]?.message, repeat: secondCreates[1]?.message, title: secondCreates[1]?.title },
   );
   check(
-    "§5.2 / D-067: the repeat Strict would have escalated to level 2 is delivered at level 1, the ceiling this build can perform — the clamp's only visible consequence",
-    secondC.value?.policy?.level === 1 && secondSnap?.session?.checkIn?.level === 1,
+    "FR-I5 / §3: and that level-2 notification is the more insistent one Chrome was really asked for — priority 2 and `requireInteraction`, where the level-1 check-in before it had neither",
+    secondCreates[1]?.priority === 2 &&
+      secondCreates[1]?.requireInteraction === true &&
+      secondCreates[0]?.priority !== 2 &&
+      secondCreates[0]?.requireInteraction === false,
+    {
+      levelOne: { priority: secondCreates[0]?.priority, requireInteraction: secondCreates[0]?.requireInteraction },
+      levelTwo: { priority: secondCreates[1]?.priority, requireInteraction: secondCreates[1]?.requireInteraction },
+    },
+  );
+  // ---- D-116: the rung-2 repeat, which Day 15 wrote around a rung 2 that always clamped --
+  //
+  // It does not clamp any more. `"sound"` is in the deliverable set, so the repeat Strict
+  // escalates to rung 2 is **delivered at level 2**, and what is asserted below is read out
+  // of the three places the product really writes: the policy's own `level`, the snapshot's
+  // `checkIn.level` (which is what the panel renders), and the `InterventionRecord`'s
+  // `deliveredVia`.
+  //
+  // **D-107 is the warning this paragraph is written under.** An acceptance criterion once
+  // described a record the product cannot write — `clampedFrom` is persisted nowhere — and
+  // the e2e author caught it by measuring the structures instead of taking the brief's word
+  // for them. So the record is fetched and published in the summary as it is, and the
+  // assertion names only fields that exist: `level`, and the channels in `deliveredVia`.
+  // The base channels come from the reducer's own outcome table (`shown` →
+  // `["badge","panel","notification"]`) and only `"sound"` may be added by the shell, from
+  // the offscreen document's answer (D-077's guard, `EXTRA_VIA_ALLOWED`).
+  const recordsC = await interventionsOf(sessionC);
+  const levelTwoC = recordsC.find((r) => r.level === 2);
+  summary.steps.levelTwo = {
+    policyLevel: secondC.value?.policy?.level ?? null,
+    snapshotCheckIn: secondSnap?.session?.checkIn ?? null,
+    records: recordsC.map((r) => ({ level: r.level, deliveredVia: r.deliveredVia })),
+    recordKeys: [...new Set(recordsC.flatMap((r) => Object.keys(r)))].sort(),
+  };
+  check(
+    '§5.2 / D-116: the repeat Strict escalates to rung 2 is DELIVERED AT LEVEL 2 — it no longer clamps to level 1, because `"sound"` is in the deliverable channel set for the first time since Day 03 — and the panel is told the same level the policy decided',
+    secondC.value?.policy?.level === 2 && secondSnap?.session?.checkIn?.level === 2,
     { level: secondC.value?.policy?.level, snapshot: secondSnap?.session?.checkIn ?? null },
+  );
+  check(
+    '§8.10 / D-088 / AUDIO_SPEC §6.1: the level-2 record names the channel that carried it — `deliveredVia` is the notification plus `"sound"`, added by the shell only because the offscreen document answered that a tone was scheduled on a running context, and it does NOT claim the overlay, which this profile cannot host',
+    levelTwoC !== undefined &&
+      levelTwoC.deliveredVia.includes("sound") &&
+      levelTwoC.deliveredVia.includes("notification") &&
+      !levelTwoC.deliveredVia.includes("overlay"),
+    summary.steps.levelTwo,
+  );
+  check(
+    'D-107, kept honest: the level-1 record of the same episode does NOT name the sound — so `"sound"` in the record above is the shell reporting a delivery it really made, and not a channel every record of this build carries',
+    recordsC.filter((r) => r.level === 1).length === 1 &&
+      recordsC.filter((r) => r.level === 1).every((r) => !r.deliveredVia.includes("sound")),
+    summary.steps.levelTwo.records,
+  );
+
+  // ---- AUDIO_SPEC §6.6: the offscreen document, measured through the two wrappers -------
+  // What a test can establish about a sound, and no more than that (§6's limit). The
+  // entries are filtered to the product's own calls — the harness makes the same two calls
+  // below, as the controls, with a justification of its own.
+  const soundEntries = await soundLog();
+  const productCreates = soundEntries.filter(
+    (e) => e.call === "createDocument" && e.justification !== "e2e positive control",
+  );
+  const productPlays = soundEntries.filter((e) => e.call === "sendMessage" && e.kind === "fb.sound.play");
+  const offscreenContexts = await swEval(async () =>
+    chrome.runtime
+      .getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })
+      .then((cs) => cs.map((c) => ({ type: c.contextType, url: c.documentUrl })))
+      .catch((e) => String(e?.message ?? e)),
+  );
+  summary.steps.sound = {
+    entries: soundEntries,
+    productCreates,
+    productPlays,
+    offscreenContexts,
+  };
+  check(
+    "AUDIO_SPEC §3 / §5 / §6.6: the product created the offscreen document with reason AUDIO_PLAYBACK and no other, at `offscreen.html`, to deliver this check-in — read from the arguments it really passed, because `chrome.runtime.getContexts` reports the document and carries no reason",
+    productCreates.length >= 1 &&
+      productCreates.every(
+        (e) =>
+          JSON.stringify(e.reasons) === JSON.stringify(["AUDIO_PLAYBACK"]) && String(e.url).endsWith("offscreen.html"),
+      ),
+    { creates: productCreates, contexts: offscreenContexts },
+  );
+  check(
+    "AUDIO_SPEC §6.6: the play message reached that document and the document answered — one `fb.sound.play` for this delivery, carrying the tone the preference names, and a reply whose `contextState` is `running`, which is an `AudioContext` that was really constructed and really resumed. It is NOT a claim that anything was audible: see the skip at the end of this file",
+    productPlays.length >= 1 &&
+      productPlays.every(
+        (e) => e.reply?.ok === true && e.reply?.contextState === "running" && e.reply?.tone === "chime",
+      ),
+    { plays: productPlays },
+  );
+  // ---- the controls for both observers -------------------------------------------------
+  // A spy that records nothing is indistinguishable from a product that called nothing, and
+  // this project has found seven checks of that shape (D-118, D-120). So the harness makes
+  // the same two calls through the same wrapped functions and the same log records them.
+  const controlCreate = await swEval(async () =>
+    chrome.offscreen
+      .createDocument({
+        url: chrome.runtime.getURL("offscreen.html"),
+        reasons: ["AUDIO_PLAYBACK"],
+        justification: "e2e positive control",
+      })
+      .then(() => "ok")
+      .catch((e) => String(e?.message ?? e)),
+  );
+  const controlPlay = await swEval(async () =>
+    chrome.runtime.sendMessage({ kind: "fb.sound.play", tone: "bell", volume: 0 }).catch((e) => ({
+      sendError: String(e?.message ?? e),
+    })),
+  );
+  const soundEntriesAfter = await soundLog();
+  summary.steps.soundControls = {
+    createReply: controlCreate,
+    playReply: controlPlay,
+    logged: soundEntriesAfter.length - soundEntries.length,
+    controlEntries: soundEntriesAfter
+      .slice(soundEntries.length)
+      .map((e) => ({ call: e.call, justification: e.justification ?? null, ok: e.reply?.ok ?? e.ok ?? null })),
+  };
+  check(
+    "the control for BOTH sound observers: the harness's own `createDocument` and `sendMessage`, through the same wrapped functions, are recorded in the same log — so the two checks above are reading an observer that works, not an empty world (D-118)",
+    soundEntriesAfter.length === soundEntries.length + 2 &&
+      summary.steps.soundControls.controlEntries.some((e) => e.call === "createDocument") &&
+      summary.steps.soundControls.controlEntries.some((e) => e.call === "sendMessage"),
+    summary.steps.soundControls,
   );
   const stoppedC = await send("session.stop", {});
   await settle();
   check("session C: the session stops cleanly", stoppedC?.ok === true, stoppedC);
   await closeWindow(driveC.win.id);
+
+  // ---- and the hour is cleared again before session M, for the same reason ------------
+  //
+  // Session M needs its own empty hour even more than session C does, and for the cooldown
+  // rather than the caps: `carriedPolicy` carries `lastDeliveredAt` as well as `deliveredAt`,
+  // session C has just delivered twice, and Gentle's cooldown is ten minutes — so session M
+  // would inherit a cooldown that has five minutes left to run and the check-in it is
+  // waiting for after the mute is lifted would never come inside the 120 s this file allows.
+  // Measured on 2027-01-01: session M carried `[<R's delivery>, <C's delivery>]` and its
+  // unmute control failed with `created: 0` after 120 s, with the response checks failing
+  // behind it. Same fix, same precedent, same reason as above.
+  //
+  // **What this costs, stated rather than glossed:** the privacy sweep at the end of session
+  // M now sweeps session M's own data — its SessionRecord, its segments, its
+  // InterventionRecord and the words of its check-in — instead of all three sessions'. Every
+  // class of stored data the sweep is about is still there, and the sweep asserts that it
+  // found records before it judges them; what is smaller is the number of rows.
+  const clearedHourM = await send("data.deleteAll", { resetPreferences: false });
+  await settle();
+  const restartM = await restartSw();
+  const storesAfterClearM = await readStores();
+  summary.steps.hourClearedM = {
+    reply: clearedHourM?.ok ?? clearedHourM,
+    sessions: storesAfterClearM.sessions.length,
+    interventions: storesAfterClearM.interventions.length,
+    restart: restartM,
+  };
+  check(
+    "the hour before session M is emptied the same way, so the mute control below measures the mute and not a ten-minute Gentle cooldown carried from session C (ADR-0010 carries `lastDeliveredAt` too)",
+    clearedHourM?.ok === true &&
+      storesAfterClearM.sessions.length === 0 &&
+      storesAfterClearM.interventions.length === 0 &&
+      restartM.wokeOk === true &&
+      restartM.targetsAfterStop === 0 &&
+      Number.isInteger(restartM.boot?.after?.seq) &&
+      restartM.boot.after.at > restartM.boot.stopAt &&
+      restartM.repinned === true,
+    summary.steps.hourClearedM,
+  );
+  const spyAfterClearM = await installCreateSpy(false);
+  check(
+    "the notification spy is back after that restart too, without the hold",
+    spyAfterClearM?.holdAlerts === false,
+    spyAfterClearM,
+  );
 
   // ====================================================================== session M
   // FR-I11 / §2.1: the user's own choice, before every cap and cooldown.
@@ -1521,6 +1931,113 @@ try {
   check("session M: the session stops cleanly", stoppedM?.ok === true, stoppedM);
   await closeWindow(driveM.win.id);
 
+  // ================================ session D: the sound switched off (D-114, D-117) ====
+  // Day 17's other half of the ladder sentence. One start, one stop, no drift, no
+  // deliveries: it is the cheapest check in this file.
+  //
+  // **It runs LAST, and that is deliberate.** It was written between sessions R and C, where
+  // it reads most naturally, and it is the reason the hourly carry above was found at all:
+  // session C lost its first check-in with this session in front of it. The carry turned out
+  // not to be this session's doing — it fails the same way with nothing of this retarget's in
+  // that window, and the unmodified Day 16 file fails with it (see the note at the end) — but
+  // nothing is gained by putting a session that delivers nothing in front of two that depend
+  // on their hour, so it sits here, where it costs nothing and can add no latency to either.
+  //
+  // **The fixture is the whole difficulty.** After D-114 the session-start path reaches
+  // `sound_disabled` only when `prefs.sound.enabled` is really false: the sentence says the
+  // user turned their sound off, so `ladderNotice` refuses to say it on any other ground.
+  // A fixture that renames the expected string and leaves the preference at its default —
+  // `{enabled: true, tone: "chime", volume: 0.5}` (src/core/storage/defaults.ts) — asserts
+  // a sentence the product will not say. So the preference is written, read back through
+  // `prefs.get` (a real round trip answered by the worker), and then read a second time out
+  // of the worker's own `storage.local` after the wait `chrome.storage.local.onChanged`
+  // needs to reach the cached `soundPrefs` in `src/shell/adapters/channelFacts.ts`.
+  //
+  // And the **overlay preference goes ON** for this one session. D-115: the sentence names
+  // the highest rung the user has given up, so with both off the answer is `overlay_disabled`
+  // and this check would be measuring the wrong branch. With the overlay on and no
+  // observation yet, the overlay is *undetermined* at session start (D-105) and is
+  // subtracted from what the user is told they are missing, which leaves the sound alone.
+  //
+  // **What is asserted is the sentence this session ADDS.** `addNotice` is idempotent by
+  // code and the engine's `notices` array belongs to the engine, not to the session:
+  // nothing clears it when a session stops, so session C's `overlay_disabled` is still
+  // standing here. That is not a D-101 violation — D-101 is one sentence per session, and
+  // these are three sessions sharing one worker — so the baseline is taken first and the
+  // assertion is over the difference.
+  const ladderBeforeD = ((await snapshotOf())?.notices ?? [])
+    .filter((n) => n.code === "sound_disabled" || n.code === "overlay_disabled")
+    .map((n) => n.code);
+  await writePrefs(
+    {
+      driftThresholdSec: 60,
+      overlay: { enabled: true, countdownSec: 5, showTaskLabel: false },
+      sound: { enabled: false, tone: "chime", volume: 0.5 },
+    },
+    "session D, strict, SOUND OFF, overlay on",
+  );
+  await sleep(5_000); // sw.ts's `storage.local.onChanged` refresh of the cached facts is async
+  const soundPrefInWorkerD = await swEval(async () => (await chrome.storage.local.get("prefs")).prefs?.sound ?? null);
+  check(
+    "session D (the fixture, not the product): `prefs.sound.enabled` is really false where the worker reads it — in the worker's own `storage.local`, after the wait `onChanged` needs — because a fixture that only renames the expected string asserts a sentence the product will not say",
+    soundPrefInWorkerD?.enabled === false,
+    { soundInWorker: soundPrefInWorkerD },
+  );
+  await pinActive();
+  const startedD = await send("session.start", { draft: draftFor("strict") });
+  await settle();
+  const snapD = await snapshotOf();
+  const panelD = await panel();
+  const stateD = await activeState();
+  const ladderAfterD = (snapD?.notices ?? [])
+    .filter((n) => n.code === "sound_disabled" || n.code === "overlay_disabled")
+    .map((n) => n.code);
+  const addedByD = ladderAfterD.filter((c) => !ladderBeforeD.includes(c));
+  summary.steps.soundOffNotice = {
+    before: ladderBeforeD,
+    after: ladderAfterD,
+    added: addedByD,
+    panel: panelD.notices,
+    sessionCount: stateD?.policy?.sessionCount ?? null,
+    soundInWorker: soundPrefInWorkerD,
+  };
+  check(
+    "D-114 / D-115: a STRICT session whose sound is switched off, with the overlay on, is told `sound_disabled` — exactly one sentence added, the sound's — and it reaches the panel in the bank's own words (\u201cCheck-in sounds are turned off, so that check-in arrived without one.\u201d)",
+    startedD?.ok === true &&
+      addedByD.length === 1 &&
+      addedByD[0] === "sound_disabled" &&
+      !ladderBeforeD.includes("sound_disabled") &&
+      panelD.notices.includes(bank["notice.sound_disabled"]),
+    summary.steps.soundOffNotice,
+  );
+  check(
+    "D-117 (the TIMING the gate fix changed, not just the wording): that sentence is standing before this session has delivered anything — `sessionCount` is 0 — so the sound-off user is warned BEFORE their first check-in, where under the old top-rung gate they heard nothing until a rung-2 repeat had already arrived as rung 1",
+    addedByD[0] === "sound_disabled" && (stateD?.policy?.sessionCount ?? 0) === 0,
+    { sessionCount: stateD?.policy?.sessionCount ?? null, notices: summary.steps.soundOffNotice.after },
+  );
+  const stoppedD = await send("session.stop", {});
+  await settle();
+  check("session D: that session stops cleanly", stoppedD?.ok === true, stoppedD);
+
+  note(
+    "FOUND WHILE RETARGETING THIS FILE, and the reason for the delete-all between sessions R and C: " +
+      "SESSION C COULD ONLY DELIVER ITS FIRST CHECK-IN WHILE THE HOURLY CARRY HAPPENED TO BE EMPTY, and on " +
+      "this tree it no longer is. ADR-0010's `carriedPolicy` builds a new session's `deliveredAt` from the " +
+      "InterventionRecords of every SessionRecord that ended inside the hour; session R ends about four " +
+      "minutes before session C starts, having delivered once; session C's caps are `maxPerHour: 1`. " +
+      "MEASURED three times on 2027-01-01 — once with a short extra session between the two, once with this " +
+      "file's own two extra swEval calls there, and once with NOTHING of this retarget's in that window — " +
+      "session C's policy at start read `deliveredAt: [<session R's delivery>]` with `sessionCount: 0`, no " +
+      "check-in arrived in 150 s, and fourteen checks failed behind it. The UNMODIFIED Day 16 file, run " +
+      "against the same dist, fails the same fourteen checks, so this is the tree and not the retarget. " +
+      "The Day 15 runs recorded `deliveredAt: []` even at SESSION M's start, after three deliveries inside " +
+      "twenty minutes, so the carry was empty for every session of those runs and this file had never been " +
+      "exercised against a working one. The carry itself is ADR-0010 as written; what was fragile was this " +
+      "file's assumption. Not fixed by moving `maxPerHour`, which is a Day 15 contract and the architect's " +
+      "to set: the hour is cleared with the product's own Delete all data, which is what overlay.mjs does " +
+      "between its sessions for exactly this reason.",
+  );
+
   // ====================================================================== closing
   skip(
     "Alt+Shift+M (the mute-and-pause shortcut)",
@@ -1528,11 +2045,24 @@ try {
       "(tests/manual/OWNER_CHECKS.md). The command it sends, mute.set, is covered above through the router.",
   );
   skip(
-    "what a user sees at intervention levels 2 and 3",
+    "what a user sees at intervention level 3",
     "ADR-0009 replaced the integer ceiling with a per-decision channel set: here that set is `BASE_CHANNELS` " +
-      "(badge, panel, notification) with no `overlay` added, because the host permission and the overlay " +
-      "preference are both off in this profile, and `sound` is Day 17 — so rung 2 and rung 3 both clamp to " +
-      "level 1. The decision is unit-tested; the delivery cannot exist here (ALERT_SPEC §6).",
+      "plus `sound`, with no `overlay`, because the host permission and the overlay preference are both off in " +
+      "this profile — so rung 3 clamps and rung 3 alone. Level 2 IS delivered here from Day 17 and is asserted " +
+      "above; the level-3 delivery is driven in `tests/e2e/overlay.mjs`, on a variant build whose manifest " +
+      "grants the host patterns at install. The level-3 decision is unit-tested; its delivery cannot exist in " +
+      "this profile (ALERT_SPEC §6).",
+  );
+  skip(
+    "whether the check-in sound can actually be HEARD (AUDIO_SPEC §6, FEASIBILITY M7)",
+    "A test cannot hear anything, and AUDIO_SPEC §6 says so in those words: \u201c`ok: true` from the audio API " +
+      "does not prove the user heard it\u201d. What this run establishes is the chain up to the speaker — the " +
+      "offscreen document created with reason AUDIO_PLAYBACK, the `fb.sound.play` message reaching it, a reply " +
+      'whose `contextState` is `running`, and `deliveredVia` naming `"sound"` off the back of that answer. ' +
+      "Whether it is audible, whether it is gentle enough at the default volume, and SD-11's re-test of M7 " +
+      "run 1's unexplained first-beep miss are owner checks, and §6 puts them on the owner list on day one " +
+      "rather than folding them into a pass count. Day 16 is the argument for keeping them apart: it shipped " +
+      "an overlay that mounted correctly, reported success, and lived eight milliseconds.",
   );
   skip(
     "real OS suppression of a notification (FR-I10's `failed` outcome)",
@@ -1541,12 +2071,12 @@ try {
       "— is unit-tested only (ALERT_SPEC §6).",
   );
 
-  // The harness's own key does not belong in the extension's storage once the run is over.
-  await page.evaluate(async (k) => chrome.storage.session.remove(k), CREATE_LOG_KEY);
+  // The harness's own keys do not belong in the extension's storage once the run is over.
+  await page.evaluate(async (ks) => chrome.storage.session.remove(ks), [CREATE_LOG_KEY, SOUND_LOG_KEY]);
   const leftovers = await page.evaluate(async () => Object.keys(await chrome.storage.session.get(null)));
   check(
     "the harness leaves no key of its own behind in the extension's storage",
-    !leftovers.includes(CREATE_LOG_KEY),
+    !leftovers.includes(CREATE_LOG_KEY) && !leftovers.includes(SOUND_LOG_KEY),
     leftovers,
   );
   check("no panel command went unanswered during the run", timedOutCommands.length === 0, timedOutCommands);

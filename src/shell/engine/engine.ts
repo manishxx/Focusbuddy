@@ -34,10 +34,8 @@ import {
 import type { Clock } from "../../core/clock";
 import {
   HOUR_MS,
-  MAX_REPEATS_PER_EPISODE,
-  RUNG_CHANNELS,
-  decidedLevel,
-  ladderCapped,
+  ladderRungs,
+  missingChannels,
   type AlertContext,
   type AlertDecision,
   type DeliverableChannels,
@@ -61,7 +59,7 @@ import { createClassifier } from "./classifier";
 import { recordDismissal } from "./dismissal";
 import { text } from "./format";
 import { showRecovery } from "./recovery";
-import type { EffectPorts, SignalsPort } from "./ports";
+import type { EffectPorts, SignalsPort, SoundRefusal } from "./ports";
 import { buildSummaryAndPurgeRaw } from "./summary";
 
 const SNAPSHOT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -459,31 +457,33 @@ export function createEngine(options: EngineOptions): Engine {
         // rung. A Strict episode can clamp at most twice in any case.
         //
         // **D-101: and only while nothing has been said about this ladder yet.** On a build
-        // whose set is missing both channels, the session-start site has already raised the
-        // sentence this user can act on (`overlay_disabled`, D-098) by the time any clamp
-        // runs — that block runs ahead of the effects in the same input. The rung-2 clamp
-        // then sees a rung missing the sound alone, where the overlay is not the gap, and
-        // its sentence is true but names a channel that does not exist in this version: a
-        // second notice about one ladder, which the user can do nothing about, spending the
-        // attention this product exists to protect.
+        // missing both channels the session-start site has already named the highest rung
+        // given up (`overlay_disabled`, D-115) by the time any clamp runs — that block runs
+        // ahead of the effects in the same input. The rung-2 clamp then sees a rung missing
+        // the sound alone, and its sentence would be a second notice about one ladder,
+        // spending the attention this product exists to protect.
         //
         // The guard is deliberately about **whether the ladder has been spoken for**, not
-        // about which string won. Day 17 adds the sound and the actionable gap moves; the
-        // rule keeps working, because `LADDER_NOTICE_CODES` is exhaustive over what
-        // `ladderNotice` can say and not a list of today's two codes.
+        // about which string won. That is what let it survive D-114 replacing one of the two
+        // codes outright: `LADDER_NOTICE_CODES` is exhaustive over what `ladderNotice` can
+        // say, not a list of the day's codes.
         //
-        // What this must not do, and does not: on Day 16's set the overlay is deliverable,
-        // the top rung is reachable, `ladderCapped` is false and no session-start notice
-        // exists — so nothing is standing, and the rung-2 clamp still says why that
-        // check-in did not escalate. That path is the whole reason this raise site exists
-        // (D-087).
+        // **What is left for this site to do, after D-117.** The session-start gate now asks
+        // about every rung, so for the **sound** it always gets there first and this site
+        // adds nothing. It still speaks for the **overlay**, and for a reason specific to
+        // it: the overlay's availability is a per-page fact, so at session start it is
+        // *undetermined* and subtracted from that gate (D-105). Nothing is said then; a
+        // level-3 decision later clamps on a real observation, and this is where it is
+        // explained. The sound is never undetermined (B-022's narrow rule), which is exactly
+        // why the two channels differ here. That path is the reason this raise site exists
+        // (D-087) and it is still live.
         if (fx.clampedFrom !== undefined && !ladderAlreadySpoken()) {
           // D-094: which channel was clamped away decides which sentence is true.
           tellAboutLadder(
-            missingFor(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
+            missingChannels(clampedRungs(fx.level, fx.clampedFrom), options.deliverableChannels()),
             codes,
             clock.now(),
-            pass.overlayEnabled,
+            pass.channelPrefs,
           );
         }
         // ALERT_SPEC §4.4 / D-080: durable **before** Chrome is asked, so a worker that
@@ -506,7 +506,7 @@ export function createEngine(options: EngineOptions): Engine {
         // D-093: when a `ShowOverlay` for this intervention is in the same pass, it queues
         // the one `confirm` once it knows its own outcome. Confirming here as well would
         // settle `pending` first and leave the overlay's result with nothing to settle.
-        if (pass.overlayExpected.has(fx.interventionId)) return;
+        if (pass.overlayExpected.has(fx.interventionId) || pass.soundExpected.has(fx.interventionId)) return;
         // §4.3: the outcome comes back as its own input, so the counters move only after
         // a delivery that really happened. Queued and never awaited: effects run
         // **inside** the serial queue, and awaiting a job queued behind this one would
@@ -538,7 +538,7 @@ export function createEngine(options: EngineOptions): Engine {
             // D-094: the two codes the panel has rendered since Day 13 and nothing has ever
             // raised. A refusal the adapter can name is the only moment the product knows
             // *why* the overlay did not appear, which is why the switch is here and not
-            // where `ladderCapped` is consulted — at that point no attempt has been made.
+            // where the ladder gate is consulted — at that point no attempt has been made.
             const code = OVERLAY_REFUSAL_NOTICE[out.refusal];
             if (code !== undefined) addNotice(code, clock.now());
             codes.push(OVERLAY_REFUSAL_DIAG[out.refusal]);
@@ -586,6 +586,59 @@ export function createEngine(options: EngineOptions): Engine {
             .then(() => serial(() => recordDismissal(repos, fx.interventionId, clock.now())))
             .catch(() => undefined);
         }
+        return;
+      }
+      case "PlaySound": {
+        /**
+         * The level-2 sound (AUDIO_SPEC §4), mirroring `ShowOverlay` case for case — and
+         * deliberately **not** mirroring anything else about it.
+         *
+         * What is the same: the notification's outcome was parked by `DeliverAlert` in this
+         * pass, the port is asked and answers with a result rather than throwing, and the
+         * one `confirm` is queued here carrying both facts, so `deliveredVia` names
+         * `"sound"` only when a sound was really scheduled on a running context (D-088,
+         * D-093). A refused sound and a played sound are different facts and the record
+         * tells them apart.
+         *
+         * What is deliberately absent, and this is the point of the day: **nothing takes it
+         * down again, and nothing reconciles it.** There is no TTL alarm, no `armTtl`, no
+         * `forget`, no lifecycle module and no `removeStale` analogue in `onState`. A sound
+         * ends by itself in under a second. ADR-0011 exists because the overlay's on-screen
+         * presence was reconciled against `pending` — which means "a delivery was attempted"
+         * and never "the user has not answered yet" — and it cost Day 16 its merge after a
+         * browser measured the overlay living 6–21 ms. The overlay needed reconciling
+         * because it *persists*. The sound does not, so the correct amount here is none.
+         *
+         * Also absent: a dismissal path. `recordDismissal` is about a user answering, or
+         * navigating away from, something that was still on their screen; a tone that has
+         * already finished cannot be dismissed, and there is no refusal here that is an
+         * outcome of the user's in the way the overlay's `dismissed` is.
+         *
+         * **Mute needs no code here at all.** ADR-0010's mute is read by the policy, which
+         * returns `silent("muted")` before any level is decided (`alert.ts`, ordering test
+         * in `tests/unit/policy/order.test.ts`), so a muted session emits no `DeliverAlert`
+         * and therefore no `PlaySound`. Suppressing the sound a second time in the shell
+         * would be a second answer to a question already settled, and the two could disagree.
+         */
+        const outcome = pass.notificationOutcome.get(fx.interventionId) ?? "failed";
+        const port = ports.sound;
+        let played = false;
+        if (port === undefined) {
+          // Not a refusal: a build with no sound port delivers its notification and records
+          // exactly that, with no notice — there is nothing to tell a user about a channel
+          // this build never had (D-088). Every build before Day 17 is this case.
+          codes.push("E_SOUND_NO_PORT");
+        } else {
+          const out = await port.play();
+          if (out.ok) played = true;
+          else codes.push(SOUND_REFUSAL_DIAG[out.refusal]);
+        }
+        void settle({
+          kind: "confirm",
+          interventionId: fx.interventionId,
+          outcome,
+          ...(played && { extraVia: ["sound" as const] }),
+        });
         return;
       }
       case "RecordIntervention": {
@@ -651,6 +704,24 @@ export function createEngine(options: EngineOptions): Engine {
   };
 
   /** Codes only, never a host or a URL (SECURITY T17). */
+  /**
+   * AUDIO_SPEC §4: a refused sound leaves a diag code and **no notice**.
+   *
+   * No notice, because a refusal at *delivery* is a different fact from a ladder with a
+   * hole in it, and only the second has a true sentence. `sound_disabled` says the sound is
+   * turned off, which is a cause the ladder knows before anything is attempted — the
+   * preference. The three refusals here are reached with the preference **on**: the sound
+   * was switched off inside the window between the decision and the delivery, or the
+   * document did not answer, or the reply made no sense. None of those is "turned off" as
+   * the user would read it, and a notice that is false is worse than a diag code that is
+   * only for us (D-114, and the architect's ruling on it).
+   */
+  const SOUND_REFUSAL_DIAG: Readonly<Record<SoundRefusal, string>> = {
+    disabled: "E_SOUND_DISABLED",
+    unavailable: "E_SOUND_UNAVAILABLE",
+    failed: "E_SOUND_FAILED",
+  };
+
   const OVERLAY_REFUSAL_DIAG: Readonly<Record<OverlayRefusal, string>> = {
     permission_missing: "E_OVERLAY_NO_PERMISSION",
     unavailable_page: "E_OVERLAY_PAGE",
@@ -664,7 +735,7 @@ export function createEngine(options: EngineOptions): Engine {
    * `ladderNotice` returns one of these or nothing, and D-101's rule is written over this
    * type rather than over either string.
    */
-  type LadderNoticeCode = "overlay_disabled" | "alert_channel_unavailable";
+  type LadderNoticeCode = "overlay_disabled" | "sound_disabled";
 
   /**
    * D-094: which notice a ladder that cannot reach a rung earns — and the one case where
@@ -674,40 +745,46 @@ export function createEngine(options: EngineOptions): Engine {
    * about the whole ladder**, not one per rung, so when more than one is true this function
    * has to choose — and the order below *is* that choice.
    *
-   * ### Why the overlay is asked about first (D-098)
-   * **The sentence the user gets is the one they can act on.** `overlay_disabled` names
-   * something they can change: full-page reminders are off, and turning them on restores the
-   * rung. `alert_channel_unavailable` names a channel that does not exist in this version at
-   * all ("Check-in sounds aren't in this version yet") — true, and nothing they can do
-   * anything about. So the actionable sentence wins, and the sound's is what remains when
-   * the overlay is not the actionable gap.
+   * ### The principle: the sentence names the **highest rung the user has given up** (D-115)
+   * The ladder is ordered, so the gaps in it are ordered too, and the one worth a sentence
+   * is the biggest thing the user is not getting. The overlay is rung 3 and the sound is
+   * rung 2, so the overlay is asked about first. Both off names the overlay; neither off
+   * says nothing at all.
    *
-   * The other order was not a close call that went the other way; it was unreachable.
-   * `sound` is in no channel set any shipped build can produce — `BASE_CHANNELS` is
-   * `{badge, panel, notification}` and `overlay` is the only channel ever added — so every
-   * `missing` that reaches here, on every path, contains `"sound"`. Testing it first meant
-   * `overlay_disabled` could never be returned in a real build, D-096 was inert, and the one
-   * user whose overlay was refused was told about a channel they had not asked about.
+   * **This replaces D-098's reasoning, which expired the day the sound shipped.** D-098
+   * ordered these branches by "the actionable sentence wins": `overlay_disabled` named
+   * something the user could change and the sound's sentence — then "Check-in sounds aren't
+   * in this version yet" — named a channel no build had, which was true and useless. That
+   * argument needed one of the two to be unimplemented, and from Day 17 neither is: the only
+   * way the sound is missing now is that the user switched it off, which is as actionable as
+   * the overlay. So the tie-break is the ladder's own order rather than a property of which
+   * channels happen to exist, which is also why it will still hold when a fourth channel
+   * arrives. The order did not change; its justification did, and the old one is gone from
+   * this file rather than left standing as history — `docs/DECISIONS/` is where history
+   * lives, and a comment is an explanation of what the code does now.
    *
-   * ### What each branch still means
-   * `alert_channel_unavailable`'s copy names the **sound**, so it may only be raised when
-   * the sound is one of the missing channels — it is never a general-purpose "something is
-   * missing" sentence.
+   * ### Why each branch needs its preference
+   * Each sentence says "turned off", so each may only be raised when that preference really
+   * is off. The alternative cause is different for the two and neither is nameable here:
    *
-   * When the overlay is missing and `prefs.overlay.enabled` is **true**, "turned off" is
-   * false and the real cause is a missing host permission or a page that cannot host one —
-   * which genuinely cannot be named before a `ShowOverlay` has been attempted, because it
-   * varies per page. That case falls through to the sound's sentence when the sound is
-   * missing too, and otherwise to a diag code; the refusal path above names the cause
-   * exactly once a level-3 check-in is really tried.
+   * - the **overlay** can be missing with `prefs.overlay.enabled` true because of a missing
+   *   host permission or a page that cannot host one — a per-page fact, which genuinely
+   *   cannot be known before a `ShowOverlay` has been attempted. The refusal path above
+   *   names it exactly, once a level-3 check-in is really tried.
+   * - the **sound** can be missing with `prefs.sound.enabled` true only where the offscreen
+   *   API is absent, which on any browser that can install this extension it is not
+   *   (`minimum_chrome_version` 120; the API shipped in 109). Reachable in principle, never
+   *   in practice, and "turned off" would be a lie there.
    *
-   * The implementer stopped here and reported the gap rather than guessing, which was
-   * right: its brief gave it neither the bank nor `NoticeCode`. The missing piece was not a
-   * guess but a boolean already in scope (D-096).
+   * Both of those fall through to a diag code, which is the honest answer: we know a rung is
+   * unreachable and we have no true sentence for why.
    */
-  function ladderNotice(missing: readonly DeliveryChannel[], overlayEnabled: boolean): LadderNoticeCode | undefined {
-    if (missing.includes("overlay") && !overlayEnabled) return "overlay_disabled";
-    if (missing.includes("sound")) return "alert_channel_unavailable";
+  function ladderNotice(
+    missing: readonly DeliveryChannel[],
+    enabled: { overlay: boolean; sound: boolean },
+  ): LadderNoticeCode | undefined {
+    if (missing.includes("overlay") && !enabled.overlay) return "overlay_disabled";
+    if (missing.includes("sound") && !enabled.sound) return "sound_disabled";
     return undefined;
   }
 
@@ -721,16 +798,11 @@ export function createEngine(options: EngineOptions): Engine {
    */
   const LADDER_NOTICE_CODES: Readonly<Record<LadderNoticeCode, true>> = {
     overlay_disabled: true,
-    alert_channel_unavailable: true,
+    sound_disabled: true,
   };
 
   /** Whether this session has already been told something about its ladder. */
   const ladderAlreadySpoken = (): boolean => notices.some((n) => Object.hasOwn(LADDER_NOTICE_CODES, n.code));
-
-  /** The channels a rung names that this set cannot deliver. */
-  function missingFor(levels: readonly InterventionLevel[], channels: DeliverableChannels): DeliveryChannel[] {
-    return levels.flatMap((l) => RUNG_CHANNELS[l].filter((c) => !channels.has(c)));
-  }
 
   /** The rungs a clamp gave up: everything above what was delivered, up to what was decided. */
   function clampedRungs(level: InterventionLevel, clampedFrom: InterventionLevel): InterventionLevel[] {
@@ -750,14 +822,17 @@ export function createEngine(options: EngineOptions): Engine {
     missing: readonly DeliveryChannel[],
     codes: string[],
     at: number,
-    overlayEnabled: boolean,
+    enabled: { overlay: boolean; sound: boolean },
   ): void {
-    const code = ladderNotice(missing, overlayEnabled);
+    const code = ladderNotice(missing, enabled);
     if (code !== undefined) {
       addNotice(code, at);
       return;
     }
+    // A rung we know is unreachable and have no true sentence for. One code per channel,
+    // because "which channel" is the whole content of the answer.
     if (missing.includes("overlay")) codes.push("E_OVERLAY_CHANNEL_ABSENT");
+    if (missing.includes("sound")) codes.push("E_SOUND_CHANNEL_ABSENT");
   }
 
   const FX_CODES: Readonly<Record<Effect["type"], string>> = {
@@ -772,6 +847,7 @@ export function createEngine(options: EngineOptions): Engine {
     ShowRecovery: "E_FX_RECOVERY",
     DeliverAlert: "E_FX_ALERT",
     ShowOverlay: "E_FX_OVERLAY",
+    PlaySound: "E_FX_SOUND",
     RecordIntervention: "E_FX_INTERVENTION",
     RaiseNotice: "E_FX_NOTICE",
     AppendSegment: "E_FX_SEGMENT",
@@ -797,21 +873,33 @@ export function createEngine(options: EngineOptions): Engine {
   type Pass = {
     notificationOutcome: Map<string, "shown" | "failed">;
     overlayExpected: ReadonlySet<string>;
-    /** D-096: `prefs.overlay.enabled` — the one fact that tells "turned off" from "refused". */
-    overlayEnabled: boolean;
+    /**
+     * The same arrangement for the sound (AUDIO_SPEC §4). `RUNG_CHANNELS` is not
+     * cumulative, so at most one of `PlaySound` and `ShowOverlay` is ever in a pass — but
+     * `DeliverAlert` must not assume that, because the fact it needs is "is some other
+     * delivery effect for this intervention going to queue the `confirm`", and neither of
+     * the two sets answers that on its own.
+     */
+    soundExpected: ReadonlySet<string>;
+    /**
+     * D-096 / D-114: the two preferences that tell "turned off" from "refused". Each ladder
+     * sentence says "turned off", so neither may be raised without the preference it names.
+     */
+    channelPrefs: { overlay: boolean; sound: boolean };
   };
 
   async function runEffects(
     effects: readonly Effect[],
     state: ActiveState | null,
     privateNotifications = false,
-    overlayEnabled = false,
+    channelPrefs: { overlay: boolean; sound: boolean } = { overlay: false, sound: false },
   ): Promise<void> {
     const codes: string[] = [];
     const pass: Pass = {
       notificationOutcome: new Map(),
       overlayExpected: new Set(effects.flatMap((fx) => (fx.type === "ShowOverlay" ? [fx.interventionId] : []))),
-      overlayEnabled,
+      soundExpected: new Set(effects.flatMap((fx) => (fx.type === "PlaySound" ? [fx.interventionId] : []))),
+      channelPrefs,
     };
     for (const fx of effects) {
       try {
@@ -1057,13 +1145,14 @@ export function createEngine(options: EngineOptions): Engine {
     // D-067, as corrected: the notice belongs to the **mode and the channel set** as well
     // as to a clamp. A Strict session whose first (often only) alert is level 1 is never
     // clamped — level 1 is what this build can deliver — so a clamp-triggered notice alone
-    // would never reach the one user §0 exists to protect. `ladderCapped` is true as soon
-    // as the session exists, before any check-in is decided, and `addNotice` is idempotent,
-    // so re-deciding it on every input costs nothing and survives a worker restart.
+    // would never reach the one user §0 exists to protect. The gap is there as soon as the
+    // session exists, before any check-in is decided, and `addNotice` is idempotent, so
+    // re-deciding it on every input costs nothing and survives a worker restart.
     //
-    // D-087: this is **one of two** raise sites now. It asks only whether the top rung is
-    // reachable, so from Day 16 it is false for a Strict session that will still clamp its
-    // level 2; the other site is in `DeliverAlert`, driven by `clampedFrom`.
+    // D-087: this is **one of two** raise sites. Since D-117 it asks about every rung of the
+    // mode's ladder, so a Strict session whose rung 2 is a hole is told here, before its
+    // first check-in, rather than only by the other site in `DeliverAlert` after one has
+    // already arrived wrong.
     // ADR-0010: and the mute the user has just set outlives this session. After `persist`,
     // because the instant written here is the one that was just made durable in state.
     if (input.kind === "command" && input.command.type === "mute.set") {
@@ -1072,34 +1161,43 @@ export function createEngine(options: EngineOptions): Engine {
     const live = result.state;
     if (live !== null && live.session.state !== "ENDING") {
       const channels = options.deliverableChannels();
-      if (ladderCapped(live.session.mode, channels)) {
-        // **The gate is the top rung; the sentence is about the whole ladder.** ADR-0009
-        // keeps `ladderCapped` asking only whether the top rung is reachable, which is what
-        // decides whether this user needs telling at all. What they are *told* then has to
-        // account for every rung the ladder cannot reach, because the notice is one
-        // sentence about the ladder and not about a rung: a Strict user on a build with
-        // neither channel is missing the sound as well as the overlay, and `ladderNotice`
-        // picks between the two by which sentence that user can act on (D-094, D-098, and
-        // D-067's own purpose — telling them before the first check-in rather than after it).
-        const top = decidedLevel(live.session.mode, MAX_REPEATS_PER_EPISODE);
-        const rungs = ([1, 2, 3] as const).filter((r) => r <= top);
+      /**
+       * **The gate and the sentence read one fact (D-117).**
+       *
+       * "Is there anything to say" and "what is it" are two questions about one ladder, and
+       * until D-117 they were answered over different rungs: the gate was a `ladderCapped`
+       * boolean that asked about the **top rung alone**, while `ladderNotice` weighed every
+       * rung the user had given up. So a Strict user with the overlay on and the sound
+       * switched off was not "capped" — rung 3 was reachable — and heard nothing until a
+       * check-in had already arrived without its sound.
+       *
+       * Both answers now come from the one `missing` below, and the boolean is gone entirely
+       * (D-119): `missing` is the **narrower** question, and the narrowing is load-bearing:
+       *
+       * D-105: a channel whose availability is not yet *determined* is not a channel this
+       * ladder is missing. This is the site that runs before any page is in hand —
+       * `session.start` is the first input of the session and the observation pipeline only
+       * opens once the session is ACTIVE — so it is where "absent" and "not yet asked" come
+       * apart. Subtracting inside the gate rather than after it means the gate can never
+       * open on a channel nobody has asked about, which is B-024 approached from the other
+       * side: an undetermined overlay must not become a rung the user is told they gave up.
+       * The clamp site in `DeliverAlert` needs none of this — it is downstream of a real
+       * drift and therefore of a real observation, so its set has nothing unknown in it.
+       *
+       * The branch **order** inside `ladderNotice` is untouched (D-115, B-015).
+       */
+      const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
+      const missing = missingChannels(ladderRungs(live.session.mode), channels).filter((c) => !unknown.has(c));
+      if (missing.length > 0) {
         const ladderCodes: string[] = [];
-        // D-105: a channel whose availability is not yet determined is not a channel this
-        // ladder is missing. This site is the one that runs before any page is in hand —
-        // `session.start` is the first input of the session and the observation pipeline
-        // only opens once the session is ACTIVE — so it is the site where "absent" and
-        // "not yet asked" come apart. Subtracted here and nowhere else: `ladderCapped`
-        // above still asks the deliverable set whether the top rung is reachable, which is
-        // the gate D-067 put there, and the clamp site in `DeliverAlert` is downstream of a
-        // real drift and therefore of a real observation, so its set has nothing unknown in
-        // it. The branch **order** inside `ladderNotice` is untouched (D-098, B-015).
-        const unknown = options.undeterminedChannels?.() ?? EMPTY_CHANNELS;
-        const missing = missingFor(rungs, channels).filter((c) => !unknown.has(c));
-        tellAboutLadder(missing, ladderCodes, now, prefs.overlay.enabled);
+        tellAboutLadder(missing, ladderCodes, now, { overlay: prefs.overlay.enabled, sound: prefs.sound.enabled });
         if (ladderCodes.length > 0) await appendDiag(repos.diag, ladderCodes);
       }
     }
-    await runEffects(result.effects, result.state, prefs.privateNotifications, prefs.overlay.enabled);
+    await runEffects(result.effects, result.state, prefs.privateNotifications, {
+      overlay: prefs.overlay.enabled,
+      sound: prefs.sound.enabled,
+    });
     return { ok: true, ...(result.data !== undefined && { data: result.data }) };
   }
 

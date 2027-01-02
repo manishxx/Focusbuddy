@@ -79,6 +79,13 @@ async function rig(
   channels = DAY16_CHANNELS,
   /** D-096: `prefs.overlay.enabled`, which is what tells "turned off" from "refused". */
   overlayEnabled = false,
+  /**
+   * D-114: `prefs.sound.enabled`. Defaults to **off**, because every set below that lacks
+   * `"sound"` is now only producible by a user who switched it off — after Day 17 the
+   * channel exists, so "absent from the set" and "turned off" are the same fact, and
+   * `sound_disabled` says so in words. A set that *has* the sound passes `true`.
+   */
+  soundEnabled = false,
 ): Promise<Rig> {
   const h = await harness();
   // A transparent wrapper, so a test can count writes without changing any of them.
@@ -93,9 +100,13 @@ async function rig(
       },
     };
   }
-  if (overlayEnabled) {
+  {
     const current = (await h.repos.prefs.get()).prefs;
-    await h.repos.prefs.put({ ...current, overlay: { ...current.overlay, enabled: true } });
+    await h.repos.prefs.put({
+      ...current,
+      overlay: { ...current.overlay, enabled: overlayEnabled },
+      sound: { ...current.sound, enabled: soundEnabled },
+    });
   }
   const overlay = fakeOverlay(answer);
   const ports = fakePorts([], overlay);
@@ -313,29 +324,29 @@ describe("D-094 the two overlay notices start being raised", () => {
     expect((await r.records()).map((x) => x.level)).toEqual([1, 1, 1]);
   });
 
-  it("a Strict session that can reach rung 3 is not told its ladder is capped", async () => {
-    // Day 16's set reaches the top rung, so `ladderCapped` is false; the level-2 clamp
-    // still earns the sound's notice, and that is the only one.
+  it("a Strict session with a hole at rung 2 is told once, and only once", async () => {
+    // This set reaches rung 3 and has a hole at rung 2. It used to be told by the rung-2
+    // clamp alone, because the session-start gate asked about the top rung only; since
+    // D-117 the gate asks about every rung, so the sentence comes earlier — before the
+    // first check-in — and D-101 keeps the clamp from repeating it. What this test has
+    // always been about is the **count**, and the count is unchanged.
     const r = await rig({ ok: true }, DAY16_CHANNELS);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
-    expect(codes.filter((c) => c === "alert_channel_unavailable")).toHaveLength(1);
+    expect(codes.filter((c) => c === "sound_disabled")).toHaveLength(1);
   });
 
   /**
-   * **The gap this change does not close, pinned so it cannot close silently.**
+   * **The ordinary Day 17 build: the sound on, the overlay switched off.**
    *
-   * A build that has the sound but not the overlay — Day 17 with the overlay switched off,
-   * which is the ordinary case from next week — leaves the overlay as the only missing
-   * channel. `alert_channel_unavailable`'s copy names the sound, and in this build sounds
-   * *are* available, so raising it would be false. The two overlay codes mean "your
-   * permission is missing" and "this page cannot host it", and at session start, before any
-   * `show()` has been attempted, the product does not know which — or whether the user
-   * simply turned it off, which is the likeliest answer and has no key in the bank at all.
-   *
-   * So this user is told **nothing**, and a diag code is the only trace. That under-tells,
-   * and closing it needs a third message key ("full-page reminders are turned off") in
-   * `messages.json` and `parts.tsx`. When that key exists, this test should fail.
+   * This block used to record the case as an open gap, on the grounds that the user turning
+   * the overlay off "has no key in the bank at all" and that such a user would be told
+   * nothing. That was already out of date when it was written — D-096 added
+   * `overlay_disabled` ("Full-page reminders are turned off…") later the same day, which is
+   * exactly the missing key, and the test below is the one that asserts it. Removed rather
+   * than kept as history, by the same rule the architect applied to `ladderNotice`'s own
+   * comment (D-115): a comment explains what the code does now, and `docs/DECISIONS/` holds
+   * what it used to do.
    */
   it("says the overlay is turned off, when that is what is true (D-096)", async () => {
     // The gap this test was first written to pin: a build WITH the sound and without the
@@ -348,9 +359,7 @@ describe("D-094 the two overlay notices start being raised", () => {
     const r = await rig({ ok: true }, withSound);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
-    expect(codes, "the sound is in this build, so that sentence would be false").not.toContain(
-      "alert_channel_unavailable",
-    );
+    expect(codes, "the sound is in this build, so that sentence would be false").not.toContain("sound_disabled");
     expect(codes, "and neither overlay refusal has been established: nothing was attempted").not.toContain(
       "overlay_permission_missing",
     );
@@ -370,7 +379,7 @@ describe("D-094 the two overlay notices start being raised", () => {
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(codes, "the preference is on, so this would be the wrong sentence").not.toContain("overlay_disabled");
-    expect(codes).not.toContain("alert_channel_unavailable");
+    expect(codes).not.toContain("sound_disabled");
     const diag = (await r.h.repos.diag.list()).map((d) => d.code);
     expect(diag, "the gap leaves a trace even though the panel says nothing").toContain("E_OVERLAY_CHANNEL_ABSENT");
   });
@@ -378,70 +387,73 @@ describe("D-094 the two overlay notices start being raised", () => {
   it("a build that can deliver every rung raises no ladder notice at all", async () => {
     const r = await rig({ ok: true }, ALL_CHANNELS);
     await driftToLevelThree(r);
-    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("alert_channel_unavailable");
+    expect(r.snapshot()?.notices.map((n) => n.code)).not.toContain("sound_disabled");
     expect((await r.records()).map((x) => x.level)).toEqual([1, 2, 3]);
     expect((await r.records())[2]?.deliveredVia).toContain("overlay");
   });
 });
 
 /**
- * D-098: the order of `ladderNotice`'s two branches, over the channel sets a **shipped
- * build can actually produce**.
+ * D-115: the order of `ladderNotice`'s two branches — **the sentence names the highest rung
+ * the user has given up** — over the channel sets a build can actually produce.
  *
- * The test above this block (`says the overlay is turned off, when that is what is true`)
- * hand-builds `{badge, panel, notification, sound}`, and says so: no build makes that set,
- * because `sound` is Day 17 and `BASE_CHANNELS` never contains it. That was the only test
- * that ever saw `overlay_disabled`, which is how a sound branch that always won stayed
- * invisible — in every real set `missing` contains `"sound"`, so testing it first made
- * `overlay_disabled` unreachable and D-096 inert.
+ * D-098 ordered them by "the actionable sentence wins", which needed the sound to be
+ * unimplemented: its sentence then read "Check-in sounds aren't in this version yet", true
+ * and useless. Day 17 shipped the sound and D-114 replaced that code with `sound_disabled`,
+ * so both sentences now name a preference the user can change and the old tie-break has no
+ * content. The order is unchanged and its reason is now the ladder's own: the overlay is
+ * rung 3, the sound is rung 2, and the bigger loss is the one worth a sentence.
  *
- * So these four cases are the two sets a build does produce — Day 15's (`{badge, panel,
- * notification}`) and Day 16's (the same plus `overlay`) — each with `prefs.overlay.enabled`
- * both ways, asserting the code each really gets.
+ * The four cases below are a set missing both channels and a set missing only the sound,
+ * each with `prefs.overlay.enabled` both ways. The sound preference is **off** throughout,
+ * because after Day 17 that is the only thing that takes `"sound"` out of a real set — which
+ * is also what makes these four cases reachable at all, where under D-098 three of them
+ * could only be reached by hand.
  */
-describe("D-098 the notice a real build's set earns", () => {
-  it("Day 15's set with the overlay OFF leads with the sentence the user can act on", async () => {
+describe("D-115 the notice a real build's set earns", () => {
+  it("a set missing both leads with the overlay: the higher rung given up (D-115)", async () => {
     // Both sentences are true here, and `overlay_disabled` is the one they can do something
-    // about: turning full-page reminders on restores rung 3. Before D-098 this user was told
-    // only about the sound — true, about a different channel, and useless to them.
+    // about, and it is the higher rung: turning full-page reminders on restores rung 3,
+    // where turning the sound on would only restore rung 2 (D-115). Both sentences are
+    // actionable now, which is precisely the case D-098's reasoning could not decide and
+    // D-115's can.
     const r = await rig({ ok: true }, DAY15_CHANNELS, false);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(codes, "the actionable gap, named at session start before any check-in").toContain("overlay_disabled");
     // And that is the **only** thing this user is told about their ladder (D-101). The
-    // clamp from rung 2 to rung 1 is missing the sound alone, so its own sentence would be
-    // true — and names a channel that does not exist in this version, which is a second
-    // notice about one ladder that the user can do nothing with.
+    // clamp from rung 2 to rung 1 is missing the sound alone, so `sound_disabled` would be
+    // true as well — and two sentences about one ladder is what D-094 settled against.
     expect(codes.filter((c) => c === "overlay_disabled")).toHaveLength(1);
-    expect(codes, "one ladder, one sentence").not.toContain("alert_channel_unavailable");
+    expect(codes, "one ladder, one sentence").not.toContain("sound_disabled");
   });
 
-  it("Day 15's set with the overlay ON says only what is still true", async () => {
-    // The preference is on, so "turned off" would be false. The overlay's real cause —
-    // permission or page — is not knowable before a `show()`, and the sound's sentence is
-    // the one that remains.
+  it("a set missing both, with the overlay ON, says only what is still true", async () => {
+    // The overlay preference is on, so "turned off" would be false for it. The overlay's
+    // real cause — permission or page — is not knowable before a `show()`, and the sound's
+    // sentence, whose preference *is* off, is the one that remains.
     const r = await rig({ ok: true }, DAY15_CHANNELS, true);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(codes, "the preference is on: this sentence would be a lie").not.toContain("overlay_disabled");
-    expect(codes.filter((c) => c === "alert_channel_unavailable")).toHaveLength(1);
+    expect(codes.filter((c) => c === "sound_disabled")).toHaveLength(1);
     expect(codes).not.toContain("overlay_permission_missing");
     expect(codes).not.toContain("overlay_unavailable_page");
   });
 
-  it("Day 16's set with the overlay ON reaches rung 3 and names only the sound", async () => {
+  it("a set missing only the sound, overlay ON, reaches rung 3 and names the sound", async () => {
     // The overlay is in the set, so no rung is missing it and the overlay branch cannot
     // fire whatever the preference says. The level-2 clamp still earns the sound's notice.
     const r = await rig({ ok: true }, DAY16_CHANNELS, true);
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(codes).not.toContain("overlay_disabled");
-    expect(codes.filter((c) => c === "alert_channel_unavailable")).toHaveLength(1);
+    expect(codes.filter((c) => c === "sound_disabled")).toHaveLength(1);
     expect(r.overlay.shown, "rung 3 was deliverable, so it was delivered").toHaveLength(1);
     expect((await r.records()).map((x) => x.level)).toEqual([1, 1, 3]);
   });
 
-  it("Day 16's set with the overlay OFF still names only the sound", async () => {
+  it("a set missing only the sound, overlay OFF, still names only the sound", async () => {
     // A combination no live build reaches — `deliverableChannels()` only adds `overlay`
     // when `enabled` is true — but the engine takes the set and the boolean as two separate
     // facts, so it is pinned: the branch is about a **missing** overlay, and nothing is
@@ -450,7 +462,7 @@ describe("D-098 the notice a real build's set earns", () => {
     await driftToLevelThree(r);
     const codes = r.snapshot()?.notices.map((n) => n.code) ?? [];
     expect(codes, "the channel is present: there is no gap to name").not.toContain("overlay_disabled");
-    expect(codes.filter((c) => c === "alert_channel_unavailable")).toHaveLength(1);
+    expect(codes.filter((c) => c === "sound_disabled")).toHaveLength(1);
   });
 });
 
@@ -689,13 +701,19 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     mode: string;
     channels: DeliverableChannels;
     overlayEnabled: boolean;
+    /** D-114: `prefs.sound.enabled`; defaults to off, for the reason `rig` gives. */
+    soundEnabled?: boolean;
     /** Day 16's bug: nothing is undetermined, so the absent overlay reads as a real gap. */
     undetermined?: DeliverableChannels;
   }): Promise<{ codes: string[]; diag: string[] }> {
     const h = await harness();
-    if (options.overlayEnabled) {
+    {
       const current = (await h.repos.prefs.get()).prefs;
-      await h.repos.prefs.put({ ...current, overlay: { ...current.overlay, enabled: true } });
+      await h.repos.prefs.put({
+        ...current,
+        overlay: { ...current.overlay, enabled: options.overlayEnabled },
+        sound: { ...current.sound, enabled: options.soundEnabled ?? false },
+      });
     }
     const ports = fakePorts([], fakeOverlay());
     const unknown = options.undetermined;
@@ -716,17 +734,17 @@ describe("D-105 a channel whose availability is not yet determined", () => {
 
   it("Strict with the overlay ON still sees exactly the sentence it sees today", async () => {
     // **The acceptance for this half.** The gap that is real at session start is the sound,
-    // which this build does not have; the overlay is simply not yet asked about. The
-    // sentence does not move — `alert_channel_unavailable` is what two e2e suites assert —
-    // but it is now reached because the sound is missing and not because the overlay was
-    // reported absent on no evidence.
+    // which this user has switched off; the overlay is simply not yet asked about. The
+    // *shape* does not move — one sentence, about the sound — but the code did, from
+    // `alert_channel_unavailable` to `sound_disabled` (D-114). Two e2e suites assert the old
+    // code and are D-116's to change, not this file's.
     const r = await atStart({
       mode: "strict",
       channels: DAY15_CHANNELS,
       overlayEnabled: true,
       undetermined: UNDETERMINED_OVERLAY,
     });
-    expect(r.codes).toContain("alert_channel_unavailable");
+    expect(r.codes).toContain("sound_disabled");
     expect(r.codes, "the user has not turned it off, so that sentence stays false").not.toContain("overlay_disabled");
   });
 
@@ -745,10 +763,11 @@ describe("D-105 a channel whose availability is not yet determined", () => {
 
   it("Gentle is untouched, and gets no ladder sentence at all", async () => {
     // **Reported rather than adjusted.** The brief for this change says Gentle "still shows
-    // `alert_channel_unavailable`" at session start. It does not, and did not before this
+    // the sound's sentence" at session start. It does not, and did not before this
     // change either: `decidedLevel` returns 1 for every non-Strict mode, level 1's rung is
-    // the notification, this build delivers notifications, so `ladderCapped` is false for a
-    // Gentle session and the session-start block never runs. `alerts.test.ts` has asserted
+    // the notification, and this build delivers notifications — so `ladderRungs("gentle")`
+    // is `[1]`, nothing is missing from it, and the session-start block never runs whatever
+    // the preferences say (D-117, D-119). `alerts.test.ts` has asserted
     // the same thing since Day 15 ("a Gentle session is not told anything of the sort").
     // What matters for this change is that Gentle is unaffected by it, which is what is
     // pinned here: the same notices with the undetermined set and without it.
@@ -760,7 +779,7 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     });
     const asBefore = await atStart({ mode: "gentle", channels: DAY15_CHANNELS, overlayEnabled: true });
     expect(withUndetermined.codes).toEqual(asBefore.codes);
-    expect(withUndetermined.codes).not.toContain("alert_channel_unavailable");
+    expect(withUndetermined.codes).not.toContain("sound_disabled");
     expect(withUndetermined.codes).not.toContain("overlay_disabled");
   });
 
@@ -773,13 +792,19 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     const r = await atStart({
       mode: "strict",
       channels: WITH_SOUND,
+      soundEnabled: true,
       overlayEnabled: true,
       undetermined: UNDETERMINED_OVERLAY,
     });
     expect(r.codes, "nothing true to say: one channel is present and the other is unasked").toEqual(
-      r.codes.filter((c) => c !== "overlay_disabled" && c !== "alert_channel_unavailable"),
+      r.codes.filter((c) => c !== "overlay_disabled" && c !== "sound_disabled"),
     );
     expect(r.diag, "and no trace of a gap that has not been established").not.toContain("E_OVERLAY_CHANNEL_ABSENT");
+    // Day 17 made the fixture honest as well as passing. Written on Day 16, this test's
+    // "build with the sound" was a set no code could produce and a preference nothing read;
+    // now the sound is real, `soundEnabled: true` is the default preference, and the set is
+    // one `deliverableChannels()` actually returns. The three shapes this case belongs to
+    // are asserted together in `tests/unit/engine/sound-effect.test.ts` (D-115).
   });
 
   it("but a channel that really is absent still leaves its trace", async () => {
@@ -788,7 +813,13 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     // overlay's availability determined — a page has been observed and the answer was no.
     // That is a real gap, it is still not nameable in a sentence (the preference is on), and
     // the diag code is still the only trace it gets.
-    const r = await atStart({ mode: "strict", channels: WITH_SOUND, overlayEnabled: true, undetermined: new Set() });
+    const r = await atStart({
+      mode: "strict",
+      channels: WITH_SOUND,
+      soundEnabled: true,
+      overlayEnabled: true,
+      undetermined: new Set(),
+    });
     expect(r.diag).toContain("E_OVERLAY_CHANNEL_ABSENT");
   });
 
@@ -796,7 +827,7 @@ describe("D-105 a channel whose availability is not yet determined", () => {
     // The option is optional, and its default is the conservative one: every absent channel
     // is a real gap. A build that forgot to wire it over-reports a gap rather than hiding
     // one, and every call site written before D-105 keeps the behaviour it was written for.
-    const r = await atStart({ mode: "strict", channels: WITH_SOUND, overlayEnabled: true });
+    const r = await atStart({ mode: "strict", channels: WITH_SOUND, soundEnabled: true, overlayEnabled: true });
     expect(r.diag).toContain("E_OVERLAY_CHANNEL_ABSENT");
   });
 });

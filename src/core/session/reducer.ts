@@ -182,9 +182,12 @@ function withDelivery(deliveredAt: readonly number[], at: number): number[] {
  * (FR-I12) and drops every placeholder, exactly as the start and recovery notifications
  * do; the lint already guarantees each of these keys has a `.generic` sibling.
  *
- * Level 2 and 3 are decided but never delivered in this build (ALERT_SPEC §6), so their
- * copy is reached only when a policy asks for a level the ladder cannot clamp — the
- * reducer renders what it is told to render rather than second-guessing the decision.
+ * Level 2 **is** delivered from Day 17 (the rung-2 sound, FR-I9), so this copy is now on
+ * a live path and the e2e proves a real level-2 record carries it. Level 3 is still decided
+ * and never delivered (ALERT_SPEC §6), so its copy is reached only when a policy asks for a
+ * level the ladder cannot clamp — the reducer renders what it is told to render rather than
+ * second-guessing the decision. This paragraph said "level 2 and 3 … never delivered" until
+ * Day 17's own review caught it, one day after Day 17 made it false (D-129).
  */
 function alertCopy(
   st: ActiveState,
@@ -200,7 +203,11 @@ function alertCopy(
       return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body.noNext", variant: 0, vars: { task } };
     return { titleKey: "alert.l2.title", bodyKey: "alert.l2.body", variant: 0, vars: { task, nextStep } };
   }
-  // A repeat inside the same episode never opens a fresh conversation (§1.3).
+  // A repeat inside the same episode never opens a fresh conversation (§1.3). **Level 1 only**
+  // — the `level >= 2` branch above returns before reaching this, so an escalated repeat gets
+  // the level-2 copy rather than the repeat copy. That is intended (§1.3's substance is that a
+  // repeat does not start over, and level-2 copy is not an opening nudge either), but it went
+  // unexercised until Day 17, because no shipped build had ever delivered rung 2 (D-127).
   const bodyKey: MessageKey =
     repeat > 0 ? (generic ? "nudge.repeat.generic" : "nudge.repeat") : generic ? "nudge.l1.generic" : "nudge.l1";
   // Rotated across the session, not within the episode: `repeat` is 0 for every first
@@ -349,6 +356,16 @@ function alertFor(st: ActiveState, ctx: Ctx): { state: ActiveState; effects: Eff
       // refused per page — is never waiting on two `executeScript` round trips. The one
       // `confirm` for this intervention is queued by whichever of the two runs last; the
       // effect runner owns that, because only it knows what the other effect did.
+      // AUDIO_SPEC §4: rung 2 is the notification **plus** the sound, so the sound is a
+      // second delivery effect for exactly the same reason the overlay is one (D-093) — its
+      // outcome has to reach `deliveredVia`, and only the shell knows what it was. It
+      // follows `DeliverAlert` so the notification, which is fast and cannot be refused per
+      // page, never waits on a document that may have to be created first.
+      //
+      // `RUNG_CHANNELS` is not cumulative (ADR-0009, `alert.ts`): rung 3 names the overlay
+      // and not the sound, so a level-3 check-in emits no `PlaySound`. That is deliberate
+      // and recorded there, not an omission here.
+      ...(decision.level === 2 ? [{ type: "PlaySound" as const, interventionId: decision.interventionId }] : []),
       ...(decision.level === 3
         ? [
             {

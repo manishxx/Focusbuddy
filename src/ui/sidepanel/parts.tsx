@@ -21,10 +21,10 @@ const STATUS_KEYS: Readonly<Record<SnapshotStatus, MessageKey>> = {
 
 const NOTICE_KEYS: Readonly<Record<NoticeCode, MessageKey>> = {
   notifications_unavailable: "notice.notifications_unavailable",
-  alert_channel_unavailable: "notice.alert_channel_unavailable",
   overlay_permission_missing: "notice.overlay_permission_missing",
   overlay_unavailable_page: "notice.overlay_unavailable_page",
   overlay_disabled: "notice.overlay_disabled",
+  sound_disabled: "notice.sound_disabled",
   storage_error: "notice.storage_error",
   prefs_reset: "notice.prefs_reset",
   safe_mode: "notice.safe_mode",
@@ -125,7 +125,7 @@ export function StatusLine({ statusKey }: { statusKey: MessageKey }) {
  *
  * Until Day 15 nothing rendered them at all, so `notifications_unavailable` — the one
  * that tells a user *why* their check-ins are only appearing here — was published and
- * never shown. D-067's `alert_channel_unavailable` would have been the second. Each
+ * never shown. D-067's ladder notice would have been the second. Each
  * code appears at most once in the snapshot (the engine de-duplicates), so each line is
  * shown once; the region is a `role="status"` so one arriving mid-session is announced
  * rather than appearing silently (UX_GUIDELINES §4).

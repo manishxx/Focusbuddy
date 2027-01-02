@@ -57,6 +57,13 @@ they are overturning, not a technical obstacle.
 The sample button is the mitigation: the user hears each tone, on their own gesture, before
 any of them is ever used to interrupt them.
 
+> **Corrected during the independent review (D-131).** This sentence was false when written.
+> The sample button plays `prefs.sound.tone`, and nothing in the UI could change it, so the
+> button could only ever play `chime` — the user could hear **one** tone, not each. The tone
+> selector ships the same day, which is what makes the sentence true; it had been written as
+> though a preference existing in storage were the same thing as a control existing on a page.
+> That is the gap this whole day turned out to be about.
+
 ## What this does not decide
 
 Whether anyone can **hear** it. FEASIBILITY M7 is explicit — **"`ok: true` from the audio API

@@ -35,8 +35,12 @@ level the shell can actually perform, and `clampedFrom` records the decision tha
 v1.0 tied `alert_channel_unavailable` to `clampedFrom` appearing, which never happens on a Strict
 session's *first* alert — Strict at repeat 0 decides level 1 and this build delivers level 1, so
 nothing is clamped. Cooldown and caps make one alert the common session, so the very user this rule
-exists to protect would never have been told. The trigger is `ladderCapped(mode, ceiling)`, known
-before any alert fires, raised at session start. `clampedFrom` stays on the decision as the record
+exists to protect would never have been told. The trigger is the ladder gate, known before any
+alert fires, raised at session start. **v1.4 (D-117, D-119):** that gate was
+`ladderCapped(mode, ceiling)` — wrong twice over by now, since the second argument has been a
+channel *set* rather than a ceiling since ADR-0009, and the function itself is retired. The gate
+is `missingChannels(ladderRungs(mode), channels)`, minus the channels nobody has asked about, and
+it asks about **every** rung rather than the top one. `clampedFrom` stays on the decision as the record
 of decided-versus-delivered, and is still the right trigger for a quiet-hours downgrade (§5.2),
 which is a real clamp. The failure
 this forbids is the quiet one: a user who chooses Strict, is interrupted exactly as gently as
@@ -144,6 +148,15 @@ which asks only whether a mode's **top rung** is reachable — so a clamp on a m
 nobody anything. D-072 found this hole in the session-start case and closed only that case; the
 per-decision case stayed empty, and I wrote ADR-0009 on top of it repeating the promise. The
 notice is now raised from `clampedFrom` as well (D-087).
+
+**v1.4, Day 17 — the rest of that admission.** Adding the notice's second raise site did not fix
+the gate that decides whether either site speaks, and `ladderCapped` went on asking about the top
+rung for one more day. D-117 replaced it with "is any rung undeliverable", D-119 retired it, and
+both sites now read one exported primitive, `missingChannels(ladderRungs(mode), channels)`. Also:
+`alert_channel_unavailable` is **retired** (D-114) — its copy said check-in sounds were not in
+this version, which Day 17 made false — and the codes are now `overlay_disabled` and
+`sound_disabled`, chosen by the rule that the sentence names **the highest rung the user has
+given up** (D-115).
 
 **A rung names the channel it introduces, not every channel beneath it** (D-088). Level 2 names
 `sound`; level 3 names `overlay`. Read cumulatively, level 3 would need a sound this build does

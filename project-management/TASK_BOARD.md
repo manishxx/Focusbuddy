@@ -123,24 +123,63 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
 - [x] D17-A2 ADR-0012 — the tones are synthesised, not shipped. A ratification of what the Day 2
       spike already did, not a new idea
 - [x] D17-A3 AUDIO_SPEC v1.1, rewritten against the measurements
-- [ ] D17-B1 the offscreen audio player: three tone recipes to SD-11's measured envelope (**≥ 0.5 s,
+- [x] D17-B1 the offscreen audio player: three tone recipes to SD-11's measured envelope (**≥ 0.5 s,
       short fade in/out, distinct rising pitches, ≥ 2 s apart when repeated**), one shared
       `AudioContext` per document, `prefs.sound.volume` on the envelope's peak gain
-- [ ] D17-B2 **the in-flight guard** — FEASIBILITY known gap 4 and item 10's recommendation, the one
+- [x] D17-B2 **the in-flight guard** — FEASIBILITY known gap 4 and item 10's recommendation, the one
       piece of this day known to be a defect before any code exists. A single in-flight promise,
       cleared when it settles so it survives Chrome's 30-second auto-close
-- [ ] D17-B3 `PlaySound` as an **effect with an outcome**, folded into the one `confirm` the way
+- [x] D17-B3 `PlaySound` as an **effect with an outcome**, folded into the one `confirm` the way
       `ShowOverlay` is (D-093, D-088). **It must not be reconciled against state** — a sound is
       fire-and-forget and has no presence to reconcile, which is the whole of ADR-0011 read backwards
-- [ ] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
-- [ ] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
+- [x] D17-B4 `"sound"` into the channel set, and the sample button wired to `label.playSample`
+- [x] D17-B8 **D-119** — retire `ladderCapped`. After D-117 it has no call site in `src/`, because the
+      gate reads `missing`, which is its question with the undetermined channels already subtracted —
+      and doing that subtraction inside the gate rather than after it is what closes the one-step gap
+      **B-024 actually lived in**
+- [x] D17-B5 **extract `sw.ts`'s observation facts** so `undeterminedChannels()` can be tested, which
       also settles B-019 and is the only way B-024's fix gets evidence (D-110)
-- [ ] D17-C1 independent review — **not the implementer** (rule 2)
-- [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
+- [x] D17-B6 **D-114/D-115** — `sound_disabled` added, `alert_channel_unavailable` **retired**, and
+      `ladderNotice` restated on "the sentence names the highest rung the user has given up". Raised by
+      the implementer, which found that Day 17 turns a true-but-useless sentence into a **false** one
+- [x] D17-B7 **D-117** — `ladderCapped` becomes "is any rung of this mode's ladder undeliverable",
+      the same fact the selection already uses. The D-109 fix proper: found because the implementer
+      wrote the sound-off test at session start, watched it fail, and reported the failure as the
+      product's rather than the test's. **Gentle must stay silent** (D-102 is my own earlier error of
+      claiming otherwise), and `undeterminedChannels()`'s subtraction must stay intact or B-024 comes
+      back from the other side
+- [x] D17-C4 **D-116** — the two e2e suites whose contracts Day 17 replaces: `overlay.mjs`'s sixth
+      named skip becomes a real check (no ladder notice at all once the sound exists, exactly as D-113
+      predicted), and `alerts.mjs`'s level-2 assertions, written around a rung 2 that always clamped.
+      **The fixtures need the sound preference set, not just the code renamed** — after D-114 the
+      session-start path only reaches `sound_disabled` when `prefs.sound.enabled` is false. Same trap
+      the unit suites had, reported by the implementer that had just fixed it there
+- [ ] D17-B9 **B-019** — did *not* fall out of B5 for free, and the implementer said so plainly
+      rather than claiming it. The `permissions.onRemoved` handler stays in `sw.ts` because it owns
+      the engine and the preference write, so it is still unreachable from a test. What the
+      extraction bought is that its decision is now two named accessors, so moving the decision (not
+      the write) would be small and tested. Where the boundary goes is a design call, not an
+      implementer's to make unasked — **Day 18**
+- [x] D17-C1 independent review — **not the implementer** (rule 2)
+- [x] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
       build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,
       which change meaning the moment the clamp stops happening
 - [ ] D17-C3 owner checks: **re-test M7 run 1's unexplained first-beep miss** (SD-11 assigns this to
-      this day), and whether the sound is gentle enough at the default volume
+      this day), and whether the sound is gentle enough at the default volume. **Redesigned after the
+      implementer showed the check as first written could not answer its own question** — M7 run 2
+      varied duration, fade, pitch and gap at once, so two experiments now vary one thing each and
+      record *which position* in the run was missed, not how many (AUDIO_SPEC §6)
+- [x] D17-C5 **brought forward by the independent review (D-131), and it was the *enable toggle* — which this row never named — that mattered.** The tone selector and volume slider. `prefs.sound.tone` and `prefs.sound.volume` have
+      existed since Day 03 and are reachable from **no UI** — a gap that predates today but which the
+      new sample button makes visible: the user can hear the chime and has no way to choose the bell
+- [x] D17-C6 **D-134** — the coverage gate now measures the options page. `perFile: 80` cannot protect
+      a file absent from `include`, and `src/ui/options/**` was absent, so `Overlay.tsx` has been
+      unmeasured since Day 16. Both files measured before the gate changed (88.88 % and 98.36 %),
+      because adding one below the threshold would have put a red `npm run ci` on `main`
+- [ ] D17-C7 → **Day 18**: `Sound.tsx`'s tests now sit in two directories — `tests/unit/audio/options.test.tsx`
+      from Session B and `tests/unit/ui/sound.test.tsx` from Session C. Both are live and two of the
+      day's negative controls surfaced failures in the older one. The UI implementer judged
+      consolidation above its scope, which was right; it is a tidy, not an end-of-day change (D-135)
 
 > **What Day 17 dissolves rather than patches.** `"sound"` has been absent from every shipped channel
 > set since Day 03, and that single fact is behind three Day 16 defects: B-015 (the ladder notice

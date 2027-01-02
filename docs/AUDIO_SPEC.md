@@ -36,17 +36,40 @@ behind three of Day 16's defects:
 
 - **B-015 / D-098** — the ladder notice named the sound in every build because no build had
   one, so `overlay_disabled` was unreachable and D-096 was inert the day it was ruled.
-- **D-109** — `ladderCapped` conflates "the top rung is unreachable" with "some rung is
-  unreachable". With the overlay working, Strict's ladder has a **hole at rung 2**, not a
-  cap, and `ladderCapped` has no vocabulary for that.
+- **D-109** — the ladder gate conflated "the top rung is unreachable" with "some rung is
+  unreachable". With the overlay working, Strict's ladder has a **hole at rung 2**, not a cap,
+  and the gate had no vocabulary for that.
 - **B-022 / D-105** — the session-start ladder notice fires for every Strict session, and
   what it says is only accidentally harmless.
 
-**Day 17 dissolves all three rather than patching them.** Once level 2 is deliverable,
-Strict's ladder has no hole, the session-start site falls silent of its own accord, and
-`overlay_disabled` becomes reachable *by design* instead of by the accident of a missing
-sound. D-109 is explicit that this is the intended resolution and that patching
-`ladderCapped` first would be the wrong order.
+**Day 17 was supposed to dissolve all three rather than patch them**, on the reasoning that
+once level 2 is deliverable Strict's ladder has no hole and the session-start site falls
+silent of its own accord. That was half right, and the half that was wrong is worth keeping on
+the page.
+
+> **What actually happened (D-117, D-119).** Making the sound deliverable dissolves D-109
+> **only for a user who leaves the sound on.** Turn the sound off and the hole at rung 2 is
+> back — and worse, the notice arrives *late*: the gate asked about the top rung only, found
+> rung 3 deliverable, and skipped the session-start site entirely, so that user heard nothing
+> until a rung-2 repeat had already been delivered as rung 1. The overlay-off user was warned
+> before their first check-in; the sound-off user after one had arrived wrong.
+>
+> The implementer found it by writing the test at session start and reporting the failure as
+> the product's rather than the test's. D-115 then made the fault sharp: the rule for **what
+> to say** weighs every rung the user has given up, while the gate for **whether to speak**
+> weighed only the top one. Those cannot both be right.
+>
+> So the gate became "is any rung of this mode's ladder undeliverable" — and since the engine
+> needs the *set* of missing channels to name one, the gate now reads that set directly and
+> the boolean is **retired** (D-119). The gate asks whether there is anything to say;
+> `ladderNotice` answers what. Gentle is unaffected: its ladder is rung 1 alone, and rung 1 is
+> the notification.
+>
+> **The lesson, since Day 17 is the third day running to learn it:** this day was planned as
+> a feature that would make three old defects evaporate. Two of them did. The third needed
+> the fix I had deferred on the grounds that the feature would make it unnecessary — and the
+> feature made it *more* necessary, because a gate that speaks for more cases has more cases
+> to get wrong.
 
 ## 2. Where the sound comes from: synthesis, not assets (needs an ADR)
 
@@ -151,9 +174,37 @@ facts and `deliveredVia` must not blur them.
 > adds a looping or repeating sound, that day reopens this paragraph and ADR-0011 with it.
 
 Mute (ADR-0010) suppresses the sound, as it suppresses the overlay. `prefs.sound.enabled`
-false removes `"sound"` from the channel set, which makes level 2 clamp with a notice — and
-*that* notice is now the actionable kind, because turning the sound back on is something the
-user can do.
+false removes `"sound"` from the channel set, which makes level 2 clamp with a notice.
+
+> **Correction, made during implementation (D-114, D-115).** This paragraph first ended
+> "*and that notice is now the actionable kind, because turning the sound back on is something
+> the user can do*" — asserting a consequence while leaving the thing that produces it
+> untouched. The implementer found it: nothing in the repository made that notice actionable.
+> `notice.alert_channel_unavailable` reads **"Check-in sounds aren't in this version yet"**,
+> and from today the only way the sound is missing is that the user switched it off — so the
+> sentence does not merely fail to help them, it tells them something false about their own
+> setting. `sound_disabled` is added, and `alert_channel_unavailable` is **retired**, because
+> after today no path can raise it truthfully.
+>
+> And the consequence I had not followed through: **D-098's branch ordering expires with it.**
+> It ordered overlay before sound on the grounds that the sound's sentence was the
+> non-actionable one. With both actionable that reason is void, so the rule is restated —
+> **the sentence names the highest rung the user has given up** — which gives the same order
+> for a reason that does not depend on any channel being unimplemented.
+
+> **Second correction, made during the independent review (D-131) — the first one was right
+> about the sentence and wrong about the user.** Both paragraphs above say the only way the
+> sound is missing is that the user switched it off. There was **no way for a user to switch
+> it off**: `prefs.sound.enabled` defaults true, and nothing in `src/ui/**` ever wrote
+> `prefs.sound` — `Sound.tsx` rendered one control, the sample button. So `sound_disabled`
+> was, on the day it replaced `alert_channel_unavailable`, **a code the panel renders and
+> nothing can honestly raise** — the exact phrase D-114 used to retire the code before it.
+> The tests all pass and every one of them writes the preference from a fixture, which is
+> why only a reviewer reading the UI against the contract found it. **The controls — enable,
+> tone, volume — ship the same day, so these paragraphs are true as written rather than
+> amended to say "written but unreachable".** §6.2's acceptance criterion is only
+> user-reachable from that commit onward; before it, the code path was proven and the
+> criterion was not.
 
 **Sound is never "undetermined"** in B-022's sense. Its availability is knowable without a
 page: the preference, plus whether the offscreen API is there. Only the overlay has a
@@ -182,8 +233,14 @@ per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains not
    notice is raised at session start at all, and no diag code either. *(This is the
    assertion the Day 16 implementer already wrote as "Day 17's shape"; it passes today and
    must still pass when the sound is real.)*
-6. The offscreen document is created with reason `AUDIO_PLAYBACK`, is closed when idle, and
-   a second concurrent delivery does not fail on "already exists".
+6. The offscreen document is created with reason `AUDIO_PLAYBACK`, and a second concurrent
+   delivery does not fail on "already exists". *(This criterion first read "is closed when
+   idle" as though the product closed it. It does not, and nothing in the repository
+   asserts it: **Chrome** closes the document after ~30 s without audio, §3's whole point,
+   and the product's only obligation is to assume it may already be gone. Corrected after
+   the independent review named it as stated-but-unmeasured. The in-flight guard's
+   `finally` clear is what makes the product survive that close, and control D2 —
+   caching the creation promise for the worker's life — fails the test that pins it.)*
 
 > **The limit, and it is not a new observation — Day 2 wrote it down.** FEASIBILITY M7 ends
 > with the sentence **"`ok: true` from the audio API does not prove the user heard it"**, and
@@ -198,9 +255,31 @@ per-page answer, so `undeterminedChannels()` keeps its narrow rule and gains not
 >
 > Two owner checks, then, and SD-11 assigns the first to this day:
 >
-> 1. **Re-test the first-beep miss.** M7 run 1's owner heard 1 of 3; run 2's heard 6 of 6. The
->    difference is attributed to the envelope, but run 1's misses are recorded as *unexplained*
->    (U) — perceptual blending or audio-device warm-up. If it is warm-up, SD-11's envelope does
->    not fix it, and the one that goes unheard is a session's **first** check-in: the worst one
->    to lose, and exactly where this product earns or loses somebody's trust.
+> 1. **Re-test the first-beep miss — and M7 cannot be the design of the re-test.** Run 1's
+>    owner heard 1 of 3, run 2's heard 6 of 6, and **run 2 changed duration, fade, pitch and
+>    gap all at once**: four variables, one result, which is why the misses are still marked U
+>    and why simply re-running run 2 would settle nothing. The implementer pointed this out
+>    about the check as first written here, and it was right. Two experiments, varying one
+>    thing, **recording which position in the run was missed rather than how many** — "1 of 3"
+>    is the datum that cannot be interpreted:
+>
+>    - **a.** Six tones, rising pitch, 2 s apart, **after at least a minute of silence**. This
+>      isolates warm-up: first missed and the rest heard means warm-up.
+>    - **b.** Six tones, **one pitch**, 2 s apart. This isolates blending at the gap SD-11
+>      chose: later ones missed means the gap alone is not enough.
+>
+>    **A new reading of the old data, which nobody had drawn:** run 1 was one pitch, 1 s apart,
+>    and 1 of 3 was heard. Warm-up predicts losing the *first* and keeping the rest; blending
+>    predicts keeping the first and losing what follows. Run 1's own numbers fit blending, so
+>    the envelope probably did fix it. Three trials is not proof, but it is a reason to expect
+>    experiment (a) to come back clean.
+>
+>    **The mitigation, if it does turn out to be warm-up, is already in the recipes**: every
+>    tone starts at exactly zero gain and rises over 20–180 ms, so a device that is still
+>    waking loses silence rather than tone. Lengthening `fadeInSec` stays inside SD-11 and is a
+>    one-number fix. **Pre-warming with a silent priming tone is refused**: a zero-gain
+>    oscillator still counts as audio for Chrome's 30-second rule, so priming early enough to
+>    matter would keep the offscreen document alive between check-ins — a persistent background
+>    page by another name, which §3 refuses on purpose.
+>
 > 2. **Is it gentle enough** for the person it is aimed at, at the default volume.

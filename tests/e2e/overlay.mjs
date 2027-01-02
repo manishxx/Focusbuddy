@@ -60,8 +60,26 @@
 //      overlay channel is absent still delivers its notification, spends the cap, and the
 //      rung-3 decision clamps to the highest deliverable level with `clampedFrom: 3`
 //      (observable while `pending` stands, which is the only place a decision is
-//      persisted). The notice is `overlay_disabled` (D-098/D-101/D-102) and is raised
+//      persisted). The notice is `overlay_disabled` (D-101/D-102/D-115) and is raised
 //      once per session.
+//
+// DAY 17 RETARGET (D-116), because four of this file's contracts changed under it and the
+// change was the architect's to make, not this author's:
+//   * `"sound"` is in the deliverable channel set for the first time since Day 03, so
+//     Strict's ladder has no hole. Session S is therefore told **nothing** at session start
+//     — the sixth named skip of the Day 16 run, now a real check — and its rung-2 repeat is
+//     **delivered at level 2** instead of clamping. Its records read 1, 2, 3.
+//   * Session Q's rung-3 clamp now lands on **level 2**, not on the floor: the overlay is
+//     off but the sound is on, so `highestDeliverableLevel` has somewhere to land.
+//   * The Day 16 sound notice is RETIRED (D-114) — its code is named nowhere in this
+//     file any more, deliberately — and replaced by
+//     `sound_disabled`, which may only be raised when the preference really is off — so
+//     session D exists, with `prefs.sound.enabled` written false and read back inside the
+//     worker, and it is also the positive control for session S's silence.
+//   * The notice arrives EARLIER for a sound-off user (D-117): the session-start gate asks
+//     "is any rung undeliverable", not "is the top rung unreachable", so session D is told
+//     before its first check-in rather than after one has arrived without its sound. The
+//     timing is asserted (`sessionCount === 0`), not described.
 //
 //   §7.1  WHETHER A HOSTILE PAGE CAN OBSTRUCT IT. Day 05 measured that a max-`z-index`
 //      page element cannot cover it; that is re-measured here by hit test **and** by a
@@ -1350,13 +1368,23 @@ try {
   };
 
   // ============================================== the Gentle counterpart, checked once
-  // The architect's brief for the B-022 fix claimed a Gentle session shows
-  // `alert_channel_unavailable` at session start, the implementer said it does not and
-  // never did — `decidedLevel` is 1 for every non-Strict mode, so `ladderCapped` is false
-  // and the session-start block never runs — and the architect asked to be told if this
-  // suite ever observed that sentence for a Gentle session. It does not, and this is the
-  // observation rather than a repetition of the claim. It costs one session start and stop
-  // and no deliveries, so it spends nothing from the hourly ceiling.
+  // The architect's brief for the B-022 fix claimed a Gentle session shows the sound's
+  // ladder sentence at session start, the implementer said it does not and never did —
+  // `decidedLevel` is 1 for every non-Strict mode, so `ladderRungs("gentle")` is `[1]`,
+  // rung 1 is the notification, and `missingChannels` is empty for every set this product
+  // can produce — and the architect asked to be told if this suite ever observed that
+  // sentence for a Gentle session. It does not, and this is the observation rather than a
+  // repetition of the claim. It costs one session start and stop and no deliveries, so it
+  // spends nothing from the hourly ceiling.
+  //
+  // **Day 17 (D-116):** the code this check used to look for — the Day 16 sound notice,
+  // whose sentence read "aren't in this version yet" — is RETIRED (D-114). After today no
+  // path can raise it truthfully, so it is gone from the bank and from `NoticeCode`, and
+  // its name is written nowhere in this file. The assertion is over the two codes that exist, `sound_disabled` and
+  // `overlay_disabled`, and over D-117's widened gate: Gentle is the mode D-117 explicitly
+  // leaves alone, and this is where that is measured rather than reasoned about. Its
+  // positive control is the sound-off Strict session below, which IS told something by the
+  // same two readers at the same moment of its life.
   await writePrefs(
     { ...STRICT_PREFS, overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false } },
     "the Gentle counterpart",
@@ -1368,10 +1396,10 @@ try {
   const panelG = await panel();
   summary.steps.gentleNotice = { notices: (snapG?.notices ?? []).map((n) => n.code), panel: panelG.notices };
   check(
-    "the Gentle counterpart: a GENTLE session raises NO ladder notice at session start — neither `alert_channel_unavailable` nor `overlay_disabled`, in the snapshot or in the panel's words",
+    "the Gentle counterpart / D-117: a GENTLE session raises NO ladder notice at session start — neither `sound_disabled` nor `overlay_disabled`, in the snapshot or in the panel's words — and the widened gate does not change that, because Gentle's ladder is rung 1 and rung 1 is the notification",
     startedG?.ok === true &&
-      !(snapG?.notices ?? []).some((n) => n.code === "alert_channel_unavailable" || n.code === "overlay_disabled") &&
-      !panelG.notices.includes(bank["notice.alert_channel_unavailable"]) &&
+      !(snapG?.notices ?? []).some((n) => n.code === "sound_disabled" || n.code === "overlay_disabled") &&
+      !panelG.notices.includes(bank["notice.sound_disabled"]) &&
       !panelG.notices.includes(bank["notice.overlay_disabled"]),
     summary.steps.gentleNotice,
   );
@@ -1423,22 +1451,134 @@ try {
     summary.steps.sameWorkerPair.boot,
   );
   check(
-    "B-024 / D-112: a SECOND Strict session started in the same worker lifetime raises exactly the notices the first one did — `lastObservation` no longer carries the previous session's page into the new session's channel decision",
+    "B-024 / D-112: a SECOND Strict session started in the same worker lifetime raises exactly the notices the first one did — `lastObservation` no longer carries the previous session's page into the new session's channel decision — and since Day 17 that set is EMPTY for both, because nothing in this build's ladder is missing",
     startedB1?.ok === true &&
       startedB2?.ok === true &&
       JSON.stringify(noticesB2.snapshot) === JSON.stringify(noticesB1.snapshot) &&
       JSON.stringify(noticesB2.panel) === JSON.stringify(noticesB1.panel) &&
+      // Pinned as well as compared. Two equal sets are equal whatever is in them, so the
+      // emptiness is asserted rather than left implied: a stale observation that produced
+      // the SAME wrong notice in both sessions would satisfy the equality above on its own,
+      // and since D-117 the gate opens in more cases than it used to (D-119's note that the
+      // window B-024 lived in is now live).
+      noticesB1.snapshot.length === 0 &&
+      noticesB2.snapshot.length === 0 &&
       !noticesB2.snapshot.includes("overlay_disabled"),
     summary.steps.sameWorkerPair,
   );
+
+  // ============================ session D: the sound switched OFF (D-114, D-115, D-117) ==
+  // The one user Day 17 does NOT dissolve D-109 for, and the positive control for session
+  // S's silence below. One preference differs between the two sessions — `prefs.sound.
+  // enabled` — and they are read by the same two readers at the same moment of a session's
+  // life, so "session S is told nothing" is a measurement rather than a reader that cannot
+  // see. Start and stop, no deliveries, nothing spent from the hourly ceiling.
+  //
+  // **Three things have to be true at once for this sentence to be the right one, and each
+  // is asserted rather than assumed:**
+  //
+  //  1. `prefs.sound.enabled` is really **false** — and really false *in the worker*. A
+  //     fixture that expects `sound_disabled` while leaving the preference at its default
+  //     asserts a sentence the product will not say: `ladderNotice`'s sound branch needs
+  //     `!enabled.sound` (D-114), because the sentence claims the user turned it off. The
+  //     unit suites had exactly this fault. `writePrefs` reads the value back through
+  //     `prefs.get` — a real round trip through the router, answered by the worker — and
+  //     the worker's own view of `storage.local` is read a second time below, after the
+  //     wait that `storage.local.onChanged` needs to reach the cached `soundPrefs` in
+  //     `src/shell/adapters/channelFacts.ts`, which `sw.ts`'s listener refreshes.
+  //  2. The **overlay** preference is ON. D-115 ruled that the sentence names the highest
+  //     rung the user has given up, so overlay-off-and-sound-off would say `overlay_disabled`
+  //     and this check would be measuring the other branch.
+  //  3. It arrives **at session start, before any check-in** (D-117). This is the timing
+  //     the fix changed, not just the wording: under the old top-rung gate, rung 3 was
+  //     reachable here, the gate was false, and this user heard nothing until a rung-2
+  //     repeat had already been delivered as rung 1 — warned after a check-in had arrived
+  //     wrong. `policy.sessionCount === 0` is asserted beside the notice so that "early"
+  //     is part of the check and not part of the prose.
+  await writePrefs(
+    {
+      ...STRICT_PREFS,
+      overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false },
+      sound: { enabled: false, tone: "chime", volume: 0.5 },
+    },
+    "session D, strict, overlay on, SOUND OFF",
+  );
+  // `sw.ts`'s `storage.local.onChanged` listener refreshes the cached channel facts
+  // (`channelFacts.ts`) asynchronously, and the notice below is decided from that cached
+  // value on the session's very first input. Session Q waits five seconds for the same reason, and for
+  // the same reason: whatever is measured after the wait is the product's answer and not
+  // the harness's race.
+  await sleep(5_000);
+  const soundPrefInWorker = await swEvalRaw(`chrome.storage.local.get("prefs").then((g) => g.prefs?.sound ?? null)`);
+  check(
+    "session D (the fixture, not the product): `prefs.sound.enabled` is really false where the worker reads it — asserted in the worker's own `storage.local`, after the wait `onChanged` needs, because a fixture that only renames the expected string asserts a sentence the product will not say",
+    soundPrefInWorker?.enabled === false,
+    { soundInWorker: soundPrefInWorker },
+  );
+  await pinActive();
+  const startedD = await send("session.start", { draft: draftFor("strict") });
+  await settle();
+  const snapD = await snapshotOf();
+  const panelD = await panel();
+  const stateD = await activeState();
+  const ladderD = (snapD?.notices ?? []).filter((n) => n.code === "sound_disabled" || n.code === "overlay_disabled");
+  summary.steps.soundOffNotice = {
+    notices: (snapD?.notices ?? []).map((n) => n.code),
+    panel: panelD.notices,
+    sessionCount: stateD?.policy?.sessionCount ?? null,
+    soundInWorker: soundPrefInWorker,
+    diag: await diagOf().then((d) => (Array.isArray(d) ? d.map((e) => e.code ?? e) : d)),
+  };
+  check(
+    "D-114 / D-115: a Strict session whose SOUND is switched off, with the overlay on, is told `sound_disabled` — exactly one ladder sentence, the sound's, and it reaches the panel in the bank's own words (\u201cCheck-in sounds are turned off\u2026\u201d) rather than the retired \u201caren't in this version yet\u201d",
+    startedD?.ok === true &&
+      ladderD.length === 1 &&
+      ladderD[0]?.code === "sound_disabled" &&
+      panelD.notices.includes(bank["notice.sound_disabled"]),
+    summary.steps.soundOffNotice,
+  );
+  check(
+    "D-117 (the TIMING, which is what the gate fix changed): that sentence is already standing before this session has delivered anything — `sessionCount` is 0, so the sound-off user is warned BEFORE their first check-in rather than after one has arrived without its sound",
+    ladderD[0]?.code === "sound_disabled" && (stateD?.policy?.sessionCount ?? 0) === 0,
+    { sessionCount: stateD?.policy?.sessionCount ?? null, notices: summary.steps.soundOffNotice.notices },
+  );
+  const stoppedD = await send("session.stop", {});
+  await settle();
+  check("session D: that session stops cleanly", stoppedD?.ok === true, stoppedD);
+  // **The worker has to go, and this is not bookkeeping.** `addNotice` is idempotent by code
+  // and the engine's `notices` array belongs to the ENGINE, not to the session: nothing
+  // clears it when a session stops, so `sound_disabled` would still be in every snapshot
+  // session S published and session S's "nothing at all" would fail for session D's reason
+  // rather than for the product's. `deleteAllBetween` restarts the worker, which is the only
+  // thing that empties that array (a restart does not re-seed notices from the snapshot —
+  // `seedFromSnapshot` reads `lastSummaryId` and nothing else). It also resets the hourly
+  // carry, which session S needs anyway.
+  await deleteAllBetween("session D → S");
 
   // ====================================================================== session S
   // §8.1 and §8.10: a real level-3 decision really puts this overlay on the drifted page,
   // and the record names the channel that carried it.
   await installCreateSpy(0);
   const prefsS = await writePrefs(
-    { ...STRICT_PREFS, overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false } },
-    "session S, strict, overlay on",
+    {
+      ...STRICT_PREFS,
+      overlay: { enabled: true, countdownSec: RIG_COUNTDOWN, showTaskLabel: false },
+      // Put back on explicitly, and read back by `writePrefs`. Session D above turned it
+      // off, and everything session S asserts — no notice at session start, a rung-2
+      // delivery that is not clamped — is a statement about a build whose sound is ON.
+      sound: { enabled: true, tone: "chime", volume: 0.5 },
+    },
+    "session S, strict, overlay on, sound on",
+  );
+  // The same five seconds, for the same listener, now in the other direction: a stale
+  // `false` in the cached `soundPrefs` would raise `sound_disabled` on session S's first input, and
+  // `addNotice` is idempotent, so nothing would ever take it back.
+  await sleep(5_000);
+  const soundPrefForS = await swEvalRaw(`chrome.storage.local.get("prefs").then((g) => g.prefs?.sound ?? null)`);
+  check(
+    "session S (the fixture): the sound is back ON where the worker reads it, so what session S measures about a build with a deliverable rung 2 is about a build with a deliverable rung 2",
+    soundPrefForS?.enabled === true,
+    { soundInWorker: soundPrefForS },
   );
   const grant = await swEvalRaw(
     `Promise.all([
@@ -1462,31 +1602,43 @@ try {
   if (typeof sessionS !== "string") throw new Error("session S did not start");
   await settle();
   const snapS0 = await snapshotOf();
-  summary.steps.sessionStartNotice = { notices: snapS0?.notices ?? [], panel: (await panel()).notices };
-  // **This check was retargeted by the architect, deliberately, and the reasoning is D-105.**
+  const panelNoticesS0 = (await panel()).notices;
+  summary.steps.sessionStartNotice = { notices: snapS0?.notices ?? [], panel: panelNoticesS0 };
+  // **THE SIXTH NAMED SKIP, NOW A REAL CHECK (D-113 → D-116).**
   //
-  // It used to assert that NO ladder notice is raised here, on D-101's "the path that must
-  // not break". It measured `alert_channel_unavailable` in runs 1 to 5 and was reported as a
-  // defect, correctly — the suite's author was told not to touch it and did not.
+  // The history, because it is the reason this line is trustworthy. This check originally
+  // asserted that NO ladder notice is raised here, on D-101's "the path that must not
+  // break". It measured the now-retired sound notice in runs 1 to 5 of the Day 16 suite and
+  // was reported as a defect; the author was told not to retarget it and did not, which was
+  // right (D-102, D-113). The architect ruled that the sentence was **true** for a build
+  // with no sound, retargeted the check to "exactly one ladder sentence, the sound's", and
+  // recorded the original expectation as the sixth named skip with the words "this becomes
+  // a real check on Day 17".
   //
-  // Ruling: the sentence this session gets is **true**. This build has no sound, so rung 2
-  // really is missing and the user really will get a check-in without one; D-105 graded that
-  // S3 and ruled that nothing a user sees may change today. "No notice at all" describes a
-  // build whose level 2 is deliverable, which is Day 17 — so the original assertion encoded
-  // a future contract, and leaving it red forever would make this suite's exit code
-  // meaningless, which is how a new failure hides behind an old one. It is now a named skip
-  // below, and what the product owes *today* is asserted here instead:
+  // This is Day 17. The build has a sound, the preference is on (asserted above, in the
+  // worker), and the overlay is on and working — so `missingChannels(ladderRungs("strict"),
+  // channels)` is **empty**, the gate D-117 widened has nothing to open on, and the honest
+  // assertion is the one that was always owed: **no ladder notice at all**, in the snapshot
+  // or in the panel's words, and no diag code either (AUDIO_SPEC §6.5).
   //
-  //   exactly ONE ladder sentence (D-101), and it is the sound's, naming the only rung this
-  //   build genuinely cannot deliver — while `overlay_disabled` stays absent, because the
-  //   overlay is on and working, which is the half of D-098 that is live today.
-  const notesS0 = (snapS0?.notices ?? []).filter(
-    (n) => n.code === "overlay_disabled" || n.code === "alert_channel_unavailable",
+  // Its positive control is session D above: the same snapshot reader, the same panel
+  // reader, the same mode, the same moment of the session's life, one preference flipped —
+  // and it reported `sound_disabled`. Without that pair this would be a check that cannot
+  // distinguish "nothing was raised" from "nothing can be read".
+  const notesS0 = (snapS0?.notices ?? []).filter((n) => n.code === "overlay_disabled" || n.code === "sound_disabled");
+  const diagS0 = await diagOf().then((d) => (Array.isArray(d) ? d.map((e) => e.code ?? e) : []));
+  summary.steps.sessionStartNotice.diag = diagS0;
+  check(
+    "D-101 / D-116 / AUDIO_SPEC §6.5 (the sixth named skip of the Day 16 run, now measured): with the sound in the build, the sound preference ON and the overlay on and working, Strict's ladder has no hole — so this session is told NOTHING at session start: no ladder notice in the snapshot, none in the panel's words",
+    notesS0.length === 0 &&
+      !panelNoticesS0.includes(bank["notice.sound_disabled"]) &&
+      !panelNoticesS0.includes(bank["notice.overlay_disabled"]),
+    summary.steps.sessionStartNotice,
   );
   check(
-    "D-101/D-105: with the overlay on and working, this session is told about the sound and nothing else — exactly one ladder sentence, and not the overlay's",
-    notesS0.length === 1 && notesS0[0]?.code === "alert_channel_unavailable",
-    summary.steps.sessionStartNotice,
+    "D-116 / AUDIO_SPEC §6.5: and no diag code either — `tellAboutLadder` pushes `E_SOUND_CHANNEL_ABSENT` / `E_OVERLAY_CHANNEL_ABSENT` for a gap it has no true sentence for, and there is no gap, so the silence is the gate's and not a sentence that was merely suppressed",
+    !diagS0.some((c) => String(c) === "E_SOUND_CHANNEL_ABSENT"),
+    { diag: diagS0 },
   );
   const driveS = await driveToDrifted("session S", prefsS.driftThresholdSec * 1_000);
   const drifted = await driftedPage();
@@ -1498,9 +1650,9 @@ try {
     await sCdp.send("DOM.enable");
     await watchHostElement(drifted);
   }
-  // Three check-ins: level 1, then the rung-2 repeat (which clamps, since no build has a
-  // sound), then rung 3 — the overlay. The Strict cooldown floor of three minutes is
-  // enforced by core itself, so this really does take the time it takes.
+  // Three check-ins: level 1, then the rung-2 repeat — which from Day 17 is **delivered**
+  // rather than clamped — then rung 3, the overlay. The Strict cooldown floor of three
+  // minutes is enforced by core itself, so this really does take the time it takes.
   const firstS = await waitForDelivery(1, 200_000);
   check(
     "session S: the first check-in of the Strict session is delivered and counted",
@@ -1509,9 +1661,9 @@ try {
   );
   const secondS = await waitForDelivery(2, REPEAT_TIMEOUT_MS);
   check(
-    "session S: the repeat Strict decides at rung 2 arrives, and is delivered at level 1 — no build has a sound, so rung 2 clamps (ADR-0009)",
-    secondS.ok === true && secondS.value?.policy?.level === 1,
-    { waitedMs: secondS.waitedMs, level: secondS.value?.policy?.level },
+    'session S / D-116: the repeat Strict decides at rung 2 is delivered AT LEVEL 2 — it no longer clamps, because `"sound"` is in the deliverable set for the first time since Day 03 (ADR-0009, AUDIO_SPEC §1)',
+    secondS.ok === true && secondS.value?.policy?.level === 2,
+    { waitedMs: secondS.waitedMs, level: secondS.value?.policy?.level, policy: secondS.value?.policy },
   );
   // Watch for the overlay from here: the record it belongs to and the page it lands on.
   const pendingSeen = [];
@@ -1572,17 +1724,37 @@ try {
   // and is settled by `confirm` within milliseconds of the overlay going up, so no poller at
   // a practical interval sees it (run 2 of this suite saw none of the three). The record's
   // `level` IS `pending.level` — the reducer copies it on confirm — so a record at level 3
-  // is the decision, and a clamped rung 3 would have produced a level-1 record like the two
-  // before it. The channel inputs are read back beside it so that a clamp, if one happened,
-  // could be attributed rather than guessed.
+  // is the decision, and a clamped rung 3 would have produced a lower-level record like the
+  // two before it. The channel inputs are read back beside it so that a clamp, if one
+  // happened, could be attributed rather than guessed.
+  //
+  // **D-116: the levels below are 1, 2, 3 and not 1, 1, 3.** Day 15 and Day 16 both wrote
+  // this as "the two repeats before it were delivered at level 1", which was the shape of a
+  // ladder with a hole at rung 2. With the sound in the set the ladder has no hole, so the
+  // whole ladder is walked for the first time: the assertion is now that the three records
+  // of one episode read 1, 2 and 3.
   check(
-    "§8.1 / AC-05 (the decision): with the overlay switched on and the host permission held, the third check-in of a Strict episode is decided at rung 3 and NOT clamped — the two repeats before it were delivered at level 1 and this one at level 3",
+    "§8.1 / AC-05 / D-116 (the decision): with the overlay switched on, the host permission held and the sound deliverable, a Strict episode walks its WHOLE ladder — the three records of this episode are level 1, level 2 and level 3, and the rung-3 check-in is not clamped",
     levelThree !== undefined &&
       recordsS.length === 3 &&
-      recordsS.filter((r) => r.level === 1).length === 2 &&
+      [...recordsS.map((r) => r.level)].sort().join(",") === "1,2,3" &&
       channelInputsS?.overlayPrefs?.enabled === true &&
       channelInputsS?.http === true,
     { records: summary.steps.sessionS.records, channelInputs: channelInputsS, pendingSeenByPoller: decisionsSeen },
+  );
+  // AUDIO_SPEC §6.1 on the real path, and §6's limit observed: what is asserted is what
+  // the record says carried the check-in, which the shell writes from the offscreen
+  // document's own answer (`ok: true` means a tone was scheduled on a context that was
+  // `running`) and never from the decided level (D-088, D-093). It is NOT an assertion that
+  // anything was audible: a test cannot hear, and §6 makes that an owner check. The skip at
+  // the end of this file says so in those words.
+  const levelTwoS = recordsS.find((r) => r.level === 2);
+  check(
+    '§8.10 / D-088 / AUDIO_SPEC §6.1: the level-2 record names the channel that carried it — `deliveredVia` contains "sound" because the offscreen document answered that a tone was scheduled on a running context, with the notification beside it, and it does NOT claim the overlay',
+    levelTwoS?.deliveredVia?.includes("sound") === true &&
+      levelTwoS?.deliveredVia?.includes("notification") === true &&
+      levelTwoS?.deliveredVia?.includes("overlay") === false,
+    { record: levelTwoS ?? null, allRecords: summary.steps.sessionS.records },
   );
   check(
     "§8.1 / AC-05: the third check-in of a Strict episode really is decided at level 3 and the overlay really goes onto the drifted page — the host element appears in that page's own DOM, observed by the page itself",
@@ -1987,10 +2159,24 @@ try {
   // ====================================================================== session Q
   // §8.2 / AC-24: the clamp, which is the ordinary path. The overlay preference is off,
   // which is the default and the condition D-098/D-102 describe.
+  //
+  // **What Day 17 changed here, and it is not only the wording (D-116).** This session used
+  // to measure a rung-3 decision clamping all the way down to **level 1**, because level 2
+  // was a hole too and `highestDeliverableLevel` had nowhere else to land. With the sound
+  // deliverable it lands on **level 2**: the clamp is now a clamp from 3 to 2 rather than
+  // from 3 to the floor, and that is the behaviour ADR-0009's walk-down was written for —
+  // "the highest rung at or below the decided one that the set can deliver". The sound
+  // preference is therefore written ON explicitly here: this session is about the overlay's
+  // absence, and leaving rung 2's availability to whatever a previous session left behind
+  // would make the level it clamps to depend on the order of this file.
   await installCreateSpy(4_000); // variance 5: widen the window in which `pending` stands
   await writePrefs(
-    { ...STRICT_PREFS, overlay: { enabled: false, countdownSec: 5, showTaskLabel: false } },
-    "session Q, strict, overlay off",
+    {
+      ...STRICT_PREFS,
+      overlay: { enabled: false, countdownSec: 5, showTaskLabel: false },
+      sound: { enabled: true, tone: "chime", volume: 0.5 },
+    },
+    "session Q, strict, overlay off, sound on",
   );
   // `sw.ts` re-reads `prefs.overlay` from a `chrome.storage.local.onChanged` listener, which
   // is asynchronous, and the notice below is decided from that cached value on the session's
@@ -2011,9 +2197,11 @@ try {
   const panelQ = await panel();
   summary.steps.clampNotice = { snapshot: snapQ?.notices ?? [], panel: panelQ.notices };
   check(
-    "§8.2 / AC-24 / D-098 / D-102: a Strict session whose overlay is switched off is told the sentence it can ACT on — `overlay_disabled`, not the sound's — as soon as the session exists",
+    "§8.2 / AC-24 / D-102 / D-115: a Strict session whose overlay is switched off is told `overlay_disabled` as soon as the session exists — the highest rung this user has given up — and NOT the sound's sentence, which would be false here because their sound is on",
     (snapQ?.notices ?? []).some((n) => n.code === "overlay_disabled") &&
-      panelQ.notices.includes(bank["notice.overlay_disabled"]),
+      panelQ.notices.includes(bank["notice.overlay_disabled"]) &&
+      !(snapQ?.notices ?? []).some((n) => n.code === "sound_disabled") &&
+      !panelQ.notices.includes(bank["notice.sound_disabled"]),
     summary.steps.clampNotice,
   );
   const driveQ = await driveToDrifted("session Q", STRICT_PREFS.driftThresholdSec * 1_000);
@@ -2050,14 +2238,19 @@ try {
   // established rather than assumed: `ActiveState.pending` (reducer `alertNow`) carries
   // `interventionId`, `episodeId`, `level`, `createdAt`, `tabId` and `host` — and no
   // `clampedFrom`, which travels only on the `DeliverAlert` effect, and effects are not
-  // persisted. So the clamp is asserted here by its CONSEQUENCE, which is what
-  // `tests/e2e/alerts.mjs` already says of it: a Strict episode's third check-in, which §3's
-  // ladder decides at rung 3, is delivered and recorded at level 1 and carries no overlay.
+  // persisted. So the clamp is asserted here by its CONSEQUENCE: a Strict episode's third
+  // check-in, which §3's ladder decides at rung 3, is delivered and recorded at the highest
+  // rung this set can carry — **level 2 since Day 17**, not level 1 — and carries no overlay.
+  //
+  // D-107 is the warning this paragraph exists for: an acceptance criterion once described
+  // a record the product cannot write. So the levels below are read out of `pending` and
+  // out of the records as they really are, and `pendingSeen` is published in the summary
+  // whatever it contains.
   check(
-    "§8.2 / AC-24: the rung-3 check-in of a session that cannot host an overlay CLAMPS — its third repeat, which Strict's ladder decides at rung 3, is delivered at level 1 with no overlay anywhere",
-    thirdQ.value?.policy?.level === 1 &&
+    "§8.2 / AC-24 / D-116: the rung-3 check-in of a session that cannot host an overlay CLAMPS — and it clamps to LEVEL 2, the highest rung this set can carry, not to the floor: the three decisions of the episode stand at 1, 2 and 2, with no overlay anywhere",
+    thirdQ.value?.policy?.level === 2 &&
       pendingQ.length === 3 &&
-      pendingQ.every((p) => p.level === 1) &&
+      pendingQ.map((p) => p.level).join(",") === "1,2,2" &&
       summary.steps.sessionQ.overlayPending === null,
     summary.steps.sessionQ,
   );
@@ -2078,18 +2271,19 @@ try {
     summary.steps.sessionQ,
   );
   check(
-    "§8.2: every one of those records is honest about what carried it — level 1, `deliveredVia` naming the notification, and never the overlay",
+    "§8.2 / D-116: every one of those records is honest about what carried it — the level-1 record names the notification and nothing above it, the two level-2 records name the sound as well, and not one of the three claims the overlay",
     recordsQ.length === 3 &&
-      recordsQ.every(
-        (r) => r.level === 1 && r.deliveredVia.includes("notification") && !r.deliveredVia.includes("overlay"),
-      ),
+      recordsQ.every((r) => r.deliveredVia.includes("notification") && !r.deliveredVia.includes("overlay")) &&
+      recordsQ.filter((r) => r.level === 1).every((r) => !r.deliveredVia.includes("sound")) &&
+      recordsQ.filter((r) => r.level === 2).length === 2 &&
+      recordsQ.filter((r) => r.level === 2).every((r) => r.deliveredVia.includes("sound")),
     summary.steps.sessionQ.records,
   );
   check(
-    "§8.2 / D-101: ONE ladder sentence for the whole session — the clamp site stays silent while `overlay_disabled` is already standing, so the panel does not also carry the sound's notice, which the user could do nothing about",
+    "§8.2 / D-101: ONE ladder sentence for the whole session — the clamp site stays silent while `overlay_disabled` is already standing, so the panel carries that sentence once and never a second one about a channel this user did not turn off",
     (snapQEnd?.notices ?? []).filter((n) => n.code === "overlay_disabled").length === 1 &&
-      !(snapQEnd?.notices ?? []).some((n) => n.code === "alert_channel_unavailable") &&
-      !panelQEnd.notices.includes(bank["notice.alert_channel_unavailable"]),
+      !(snapQEnd?.notices ?? []).some((n) => n.code === "sound_disabled") &&
+      !panelQEnd.notices.includes(bank["notice.sound_disabled"]),
     summary.steps.sessionQ.notices,
   );
   const stoppedQ = await send("session.stop", {});
@@ -2100,17 +2294,16 @@ try {
   // ---- what this run measured that nobody had asked it to -----------------------------
   if (summary.steps.sessionStartNotice !== undefined && summary.steps.sessionStartNotice.notices.length > 0) {
     finding(
-      "D-098 / D-101, measured: a STRICT session raises a ladder notice at session start even when the overlay " +
-        "is switched ON and the host permission is held — this run's own session S went on to deliver a real " +
-        `level-3 overlay, and the notice it raised at start was ${JSON.stringify(summary.steps.sessionStartNotice.notices.map((n) => n.code))}. ` +
-        "The mechanism is in `sw.ts`: `deliverableChannels()` can only add `overlay` when `lastObservation` is " +
-        "non-null and `hostGrant` matches that observation's host, and the observation pipeline is gated on an " +
-        "ACTIVE session — so at `session.start` there is never an observation to compute the overlay's " +
-        "availability from, `ladderCapped` is therefore true, and `addNotice` is idempotent so the sentence is " +
-        "never corrected once the channel becomes available seconds later. With the overlay on, " +
-        "`ladderNotice`'s first branch needs `!overlayEnabled`, so the sentence the user gets is the SOUND's — " +
-        "`alert_channel_unavailable` — which is D-098's own definition of the wrong sentence: it names a " +
-        "channel that does not exist in this version and that the user can do nothing about.",
+      "D-116 / AUDIO_SPEC §6.5, measured: a STRICT session still raises a ladder notice at session start with " +
+        "BOTH channels on — the overlay switched on with the host permission held, and the sound preference on " +
+        "in the worker's own `storage.local` (asserted above this session). This run's own session S went on to " +
+        "deliver a real level-2 sound and a real level-3 overlay, so nothing in its ladder was missing, and the " +
+        `notice it raised at start was ${JSON.stringify(summary.steps.sessionStartNotice.notices.map((n) => n.code))}. ` +
+        "The two places to look are the gate and the subtraction: since D-117 the engine's session-start site " +
+        "gates on `missingChannels(ladderRungs(mode), channels)` minus `undeterminedChannels()`, so a notice here " +
+        "means either a channel was computed as absent rather than undetermined, or the set itself was missing " +
+        "one — and `addNotice` is idempotent, so a sentence raised on the session's first input is never " +
+        "corrected once the channel turns out to be there seconds later.",
     );
   }
   if ((summary.steps.sessionQ?.notices ?? []).length > 1) {
@@ -2186,18 +2379,22 @@ try {
     "Page script can remove the host element in two lines. SECURITY T17/T18 accept that as residual and D-095 " +
       "records the decision not to ship a re-insertion loop. Nothing here claims otherwise.",
   );
+  // The two skips that stood here on the Day 16 run — "a Strict session with a working
+  // overlay is told NOTHING at session start" and "a level-2 delivery" — are gone, because
+  // both are real checks in this run: session S measures the first (with session D as its
+  // control) and sessions S and Q both measure the second. D-113 said the first would
+  // become a real check on Day 17; this is the file where that happened.
   skip(
-    "that a Strict session with a working overlay is told NOTHING at session start",
-    "D-101's wording describes a build whose level 2 is deliverable. This build has no sound, so the sentence " +
-      "it does get (`alert_channel_unavailable`) is true, and D-105 ruled that nothing a user sees changes " +
-      "today. The assertion above pins what is owed now — exactly one ladder sentence, the sound's, and not " +
-      "the overlay's. This becomes a real check on Day 17, where `overlay-effect.test.ts`'s \"Day 17's shape\" " +
-      "already pins the same outcome at the unit level.",
-  );
-  skip(
-    "a level-2 delivery",
-    "Level 2 names the sound, which is Day 17. Every rung-2 decision in this run clamped, which is what " +
-      "ADR-0009 says it must do and what session Q measures.",
+    "whether the check-in sound can actually be HEARD (AUDIO_SPEC §6, FEASIBILITY M7)",
+    "A test cannot hear anything, and §6 is explicit about it: \u201c`ok: true` from the audio API does not prove " +
+      "the user heard it\u201d. What this run establishes is the chain up to the speaker — the offscreen document " +
+      "created with reason AUDIO_PLAYBACK, the message reaching it, an `AudioContext` that reached `running`, " +
+      'and `deliveredVia` naming `"sound"` off the back of that answer (the first three are measured in ' +
+      "`tests/e2e/alerts.mjs`, which wraps the two calls; this file measures the record). Whether it is audible, " +
+      "and whether it is gentle enough for somebody already overstimulated, is an owner check — as is SD-11's " +
+      "re-test of M7 run 1's first-beep miss, which AUDIO_SPEC §6 assigns to this day and which no harness can " +
+      "stand in for. Day 16 is the argument for keeping these apart: it shipped an overlay that mounted " +
+      "correctly, reported success, and lived eight milliseconds.",
   );
 
   await page.evaluate(async (k) => chrome.storage.session.remove(k), CREATE_LOG_KEY);

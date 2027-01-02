@@ -182,8 +182,8 @@ describe("the notices with no session at all", () => {
 
 describe("the engine's notices reach the user (D-067, FR-I10)", () => {
   it("shows the clamp notice in words, once", async () => {
-    await panel({ status: "on_task" }, { notices: [{ code: "alert_channel_unavailable", at: NOW }] });
-    expect(screen.getAllByText(format("notice.alert_channel_unavailable"))).toHaveLength(1);
+    await panel({ status: "on_task" }, { notices: [{ code: "sound_disabled", at: NOW }] });
+    expect(screen.getAllByText(format("notice.sound_disabled"))).toHaveLength(1);
   });
 
   it("shows why check-ins are only appearing in the panel", async () => {

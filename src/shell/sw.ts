@@ -10,21 +10,17 @@
  */
 import { systemClock } from "../core/clock";
 import { observe } from "../core/observation";
-import type { Observation } from "../core/observation/types";
-import { decideAlert, type DeliverableChannels } from "../core/policy";
+import { decideAlert } from "../core/policy";
 import { defaultPreferences } from "../core/storage/defaults";
 import type { SessionInput } from "../core/session";
-import type { DeliveryChannel, Preferences } from "../core/types";
+import type { Preferences } from "../core/types";
+import { createChannelFacts } from "./adapters/channelFacts";
 import { chromeEffectPorts, chromeSignals, setDetectionInterval } from "./adapters/chrome";
 import { supportsPersistAcrossSessions } from "./adapters/chromeVersion";
 import { chromeInjectDeps, createInjector, originPattern } from "./adapters/inject";
-import {
-  createOverlayAdapter,
-  createOverlayResponseHandler,
-  overlayChannelAvailable,
-  overlayLabels,
-} from "./adapters/overlay";
+import { createOverlayAdapter, createOverlayResponseHandler, overlayLabels } from "./adapters/overlay";
 import { createOverlayLifecycle, OVERLAY_TTL_ALARM } from "./adapters/overlayLifecycle";
+import { createOffscreenAudio, supportsOffscreen } from "./adapters/sound";
 import { chromeTabFocus, chromeTabs, chromeWindowsPort } from "./adapters/tabs";
 import { createBoot, writeBootMarker } from "./boot";
 import { runDeleteAll } from "./engine/deleteAllFlow";
@@ -137,15 +133,15 @@ const boot = createBoot({
       observeContext: () => observeCache.get(),
       clock: systemClock,
       newId: () => crypto.randomUUID(),
-      // ALERT_SPEC §2. The ceiling is left at the default, `DELIVERABLE_LEVEL_TODAY`:
-      // this build has no sound (Day 17) and no overlay (Day 16), so level 1 is the
-      // most it can perform, and `maxAlertLevel` here is the one line those days change.
+      // ALERT_SPEC §2. The ceiling is left at the default, `DELIVERABLE_LEVEL_TODAY`;
+      // what this build can actually perform is the *set* below, not an integer, and as of
+      // Day 17 the set can reach every rung: `notification`, `sound` and `overlay`.
       decideAlert,
       // ADR-0009: the set, computed per decision, not an integer ceiling.
-      deliverableChannels,
+      deliverableChannels: facts.deliverableChannels,
       // D-105: and which of the absent ones are merely not yet determined, so the ladder
       // notice does not report "not yet asked" as "not deliverable".
-      undeterminedChannels,
+      undeterminedChannels: facts.undeterminedChannels,
       notices: result.notices,
       safeMode: result.mode === "safe",
       onState: (state) => {
@@ -172,7 +168,7 @@ const boot = createBoot({
             // overlay's availability from a page the previous session was looking at, which
             // decided whether that user was warned about their ladder at all. Cleared at the
             // end of the session, not on a pause: a paused session resumes on the same page.
-            lastObservation = null;
+            facts.sessionEnded();
           }
           wasActive = false;
           return;
@@ -188,6 +184,30 @@ const boot = createBoot({
   snapshot: kvSnapshotPort(chromeSessionArea()),
   recordDiag: (code) => diagRepo(chromeLocalArea(), () => systemClock.now()).append(code),
   now: () => systemClock.now(),
+});
+
+/**
+ * FEASIBILITY item 10 / known gap 4: `createDocument` behind a single in-flight promise,
+ * so two concurrent level-2 deliveries make **one** call. The reason is
+ * `AUDIO_PLAYBACK` and there is no other (AUDIO_SPEC §5) — `fb/chrome-call-args` refuses
+ * any other reason and any non-literal argument, so that limit is checked and not just
+ * written down.
+ *
+ * `url` is `chrome.runtime.getURL`, which is both what Chrome wants and what keeps a URL
+ * literal out of the bundle: the build verifier rejects those.
+ */
+const soundAdapter = createOffscreenAudio({
+  createDocument: () =>
+    chrome.offscreen.createDocument({
+      url: chrome.runtime.getURL("offscreen.html"),
+      reasons: ["AUDIO_PLAYBACK"],
+      justification: "Plays the check-in sound for a level-2 reminder (FR-I9).",
+    }),
+  // The document is the only context that reads this message; the side panel and the
+  // options page are forbidden `onMessage` by lint (API_CONTRACTS §1), and the worker does
+  // not receive its own `sendMessage`.
+  send: (message: unknown) => chrome.runtime.sendMessage(message),
+  prefs: () => currentPrefs().then((p) => p.sound),
 });
 
 const effectPorts: EffectPorts = {
@@ -226,6 +246,17 @@ const effectPorts: EffectPorts = {
       return shown.ok ? { ok: true } : { ok: false, refusal: shown.refusal };
     },
   },
+  /**
+   * AUDIO_SPEC §4: the level-2 sound, driven by the **effect runner** for the same reason
+   * the overlay is — its outcome has to reach `deliveredVia`, and only the delivery knows
+   * what that outcome was (D-088, D-093).
+   *
+   * Everything core cannot hold is resolved below: the tone and the volume come from
+   * preferences read at the moment of delivery, and the offscreen document is created
+   * behind the in-flight guard. A refusal is a *result*; nothing here throws for a reason
+   * the adapter can name.
+   */
+  sound: soundAdapter,
 };
 
 /**
@@ -275,14 +306,7 @@ void boot.engine().catch(() => undefined);
 
 function submit(input: SessionInput): Promise<EngineReply> {
   // The tab the drift is about, for the overlay's channel availability (ADR-0009).
-  if (input.kind === "observation") {
-    lastObservation = input.obs;
-    const host = input.obs.host ?? "";
-    // The permission answer follows the host, so a new host gets a fresh one. Drift to
-    // level 3 takes minutes of observations, so by the time a level-3 decision is made the
-    // answer for that host has long since arrived.
-    if (host !== "" && hostGrant?.host !== host) void refreshHostGrant(host).catch(() => undefined);
-  }
+  if (input.kind === "observation") facts.observed(input.obs);
   return boot.engine().then(
     (engine) => engine.enqueue(input),
     (): EngineReply => ({ ok: false, error: "storage_error" }),
@@ -347,44 +371,6 @@ const responder = createResponder({
 // ---------------------------------------------------------------------------
 
 /**
- * The facts OVERLAY_SPEC §2 asks about, kept current rather than read inside the decision.
- *
- * `deliverableChannels()` is called **synchronously** by the engine, once per decision
- * (ADR-0009), and three of the four facts — the preference, the host permission and
- * hardening — are answered by asynchronous APIs. So each is refreshed on every event that
- * can change it and read synchronously here.
- *
- * **The permission answer is per host, not per build.** Chrome's own site-access UI can
- * narrow a granted wildcard to particular sites, so "do we hold every pattern the manifest
- * declares" is the wrong question: it says no for a user who granted exactly the site they
- * are on. What is held is `{host, allowed}` for the host of the last observation — which is
- * the tab the drift is about — refreshed whenever the observed host changes and whenever a
- * permission is added or removed. A host with no answer yet is a **no**.
- *
- * The invalidation story, stated plainly because it is a cache:
- *  - a stale **no** costs one check-in its overlay, and corrects itself on the next
- *    observation of that host, which arrives within seconds;
- *  - a stale **yes** costs nothing at all, because `inject.ts` runs the authoritative
- *    `permissions.contains` for that exact origin at injection time and returns
- *    `permission_missing` rather than injecting. The decision can be optimistic; the
- *    injection cannot, and only the injection touches the page.
- *
- * That asymmetry is the whole reason this is safe to do synchronously. If the guard in
- * `inject.ts` were not there, it would not be.
- */
-let hostGrant: { host: string; allowed: boolean } | null = null;
-let overlayPrefs: Preferences["overlay"] = defaultPreferences().overlay;
-let hardenedNow = false;
-let lastObservation: Observation | null = null;
-
-void readyHardened.then(
-  (ok) => {
-    hardenedNow = ok;
-  },
-  () => undefined,
-);
-
-/**
  * Preferences, read directly and **not** through `engine.run` — the same D-062 reason the
  * observe context gives: effects run inside the engine's serial queue, and a read queued
  * from one would wait on the job calling it.
@@ -397,106 +383,16 @@ async function currentPrefs(): Promise<Preferences> {
 }
 
 /**
- * A match pattern, assembled rather than written: a literal `https://…` anywhere in the
- * bundle fails the build verifier's remote-URL check, and assembling it is also how
- * `originPattern` avoids the same trap.
+ * ADR-0009's channel facts (D17-B5). Everything Chrome answers is injected, so the rules are
+ * testable without a `chrome` global; what stays here is the listener registrations that
+ * feed it, below and in `submit`/`onState`.
  */
-const HOST_SCHEMES: readonly string[] = ["https", "http"];
-const hostPattern = (scheme: string, host: string): string => `${scheme}://${host}/*`;
-
-/** Per-host, per-intervention, and never assumed (OVERLAY_SPEC §3). */
-async function refreshHostGrant(host: string): Promise<void> {
-  if (host === "") {
-    hostGrant = null;
-    return;
-  }
-  let allowed = false;
-  for (const scheme of HOST_SCHEMES) {
-    const held = await chrome.permissions.contains({ origins: [hostPattern(scheme, host)] }).catch(() => false);
-    if (held) {
-      allowed = true;
-      break;
-    }
-  }
-  hostGrant = { host, allowed };
-}
-
-async function refreshOverlayFacts(): Promise<void> {
-  overlayPrefs = await currentPrefs().then(
-    (p) => p.overlay,
-    () => defaultPreferences().overlay,
-  );
-  await refreshHostGrant(lastObservation?.host ?? "");
-}
-
-/** ADR-0009: level 0's channels are unconditional; level 1's notification is this build's. */
-const BASE_CHANNELS: readonly DeliveryChannel[] = ["badge", "panel", "notification"];
-
-/**
- * The deliverable channel set for the intervention being decided right now (ADR-0009).
- * `sound` is Day 17, so level 2 clamps and says so; `overlay` is in the set exactly when
- * all four of OVERLAY_SPEC §2's conditions hold.
- */
-function deliverableChannels(): DeliverableChannels {
-  const channels = new Set<DeliveryChannel>(BASE_CHANNELS);
-  const obs = lastObservation;
-  const host = obs?.host ?? "";
-  const grant = hostGrant;
-  if (
-    obs !== null &&
-    overlayChannelAvailable({
-      enabled: overlayPrefs.enabled,
-      hostPermission: grant !== null && grant.host === host && grant.allowed,
-      hardened: hardenedNow,
-      target: {
-        origin: host,
-        incognito: obs.flags.ephemeral,
-        excluded: obs.flags.excluded,
-        internal: obs.flags.internal,
-      },
-    })
-  ) {
-    channels.add("overlay");
-  }
-  return channels;
-}
-
-/**
- * D-105 (B-022): the channels whose availability this shell has **not been able to ask
- * about yet**,
- * as against the ones it has asked about and got a no.
- *
- * There is exactly one today, and one reason for it. Every per-page fact the overlay needs
- * — the host permission, the exclusion class, whether a content script can run there at all
- * — is a fact about the observed page, and `lastObservation` is set only by the observation
- * pipeline, which is gated on an ACTIVE session.
- *
- * **The premise this rested on, and the correction (B-024 / D-110).** This comment used to
- * say that at `session.start` there is no observation "and there cannot be one". That was
- * true of the *first* session of a service-worker lifetime and false of every one after it:
- * `lastObservation` had one writer and no reader ever cleared it, so a second session in a
- * live worker computed the overlay's availability from the page the previous session was
- * looking at — and because `ladderCapped` asks about the **top rung only**, a stale "yes"
- * silenced the session-start notice altogether while a stale "no" recorded a gap on no
- * fresh evidence. It is cleared at the end of a session now (see `onState`), which is what
- * makes the sentence above true rather than nearly true.
- *
- * This set is subtracted from what the user is told is missing and from nothing else. An
- * undetermined channel is still not delivered — a delivery needs a page — so no decision,
- * no clamp and no `ladderCapped` gate changes. The sentences do not change today either:
- * with the overlay on, the remaining gap is the sound, which is what the user already sees;
- * with it off, the overlay's absence is determined by the preference and stays in the set.
- *
- * The preference is the one thing that is knowable without a page, so it is the one thing
- * checked here: `enabled` false is a real no, not an unknown. Hardening and the host grant
- * are deliberately **not** treated as undetermined — `hardenedNow` false may also mean
- * "not resolved yet", and a narrow rule that is exactly true beats a wider one that guesses.
- */
-function undeterminedChannels(): DeliverableChannels {
-  const unknown = new Set<DeliveryChannel>();
-  if (overlayPrefs.enabled && lastObservation === null) unknown.add("overlay");
-  return unknown;
-}
+const facts = createChannelFacts({
+  prefs: currentPrefs,
+  hasOrigin: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
+  offscreenSupported: supportsOffscreen(navigator.userAgent),
+  hardened: readyHardened,
+});
 
 const injector = createInjector(chromeInjectDeps(readyHardened, recordDiag));
 
@@ -590,10 +486,10 @@ async function overlayTabGone(tabId: number): Promise<void> {
   if (taken !== null) await overlayResponses.dismiss(taken.interventionId);
 }
 
-void refreshOverlayFacts().catch(() => undefined);
+void facts.refresh().catch(() => undefined);
 
 chrome.permissions.onAdded.addListener(() => {
-  void refreshOverlayFacts().catch(() => undefined);
+  void facts.refresh().catch(() => undefined);
 });
 
 // A write to preferences can turn the overlay on or off, so the facts are re-read rather
@@ -606,20 +502,19 @@ chrome.permissions.onAdded.addListener(() => {
  */
 chrome.permissions.onRemoved.addListener(() => {
   void (async () => {
-    await refreshOverlayFacts().catch(() => undefined);
-    if ((hostGrant?.allowed ?? false) || !overlayPrefs.enabled) return;
+    await facts.refresh().catch(() => undefined);
+    const overlay = facts.overlayPrefs();
+    if (facts.hostAllowed() || !overlay.enabled) return;
     const engine = await boot.engine().catch(() => null);
     if (engine === null) return;
-    await engine
-      .run((repos) => repos.prefs.update({ overlay: { ...overlayPrefs, enabled: false } }))
-      .catch(() => undefined);
-    await refreshOverlayFacts().catch(() => undefined);
+    await engine.run((repos) => repos.prefs.update({ overlay: { ...overlay, enabled: false } })).catch(() => undefined);
+    await facts.refresh().catch(() => undefined);
   })();
 });
 
 chrome.storage.local.onChanged.addListener((changes) => {
   if (!Object.hasOwn(changes, "prefs")) return;
-  void refreshOverlayFacts().catch(() => undefined);
+  void facts.refresh().catch(() => undefined);
 });
 
 const router = createRouter({

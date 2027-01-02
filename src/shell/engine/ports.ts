@@ -110,6 +110,39 @@ export type OverlayPort = {
   show(request: { interventionId: string; tabId: number; taskLabel: string }): Promise<OverlayShowResult>;
 };
 
+/**
+ * Why no sound was played (AUDIO_SPEC §4). Three answers, and they are three different
+ * facts the record has to be able to tell apart:
+ *
+ * - `disabled` — `prefs.sound.enabled` went false between the decision and the delivery.
+ *   The user's own choice, and the only one of the three they can undo.
+ * - `unavailable` — there is no offscreen document answering, or its `AudioContext` will
+ *   not reach `running`. Chrome refused the channel.
+ * - `failed` — something else went wrong; the honest answer when the reply makes no sense.
+ *
+ * None of them is a throw: a refusal the adapter can name is a **result**, exactly as the
+ * overlay's is, so only a crash reaches the runner's catch.
+ */
+export type SoundRefusal = "disabled" | "unavailable" | "failed";
+
+export type SoundPlayResult = { ok: true } | { ok: false; refusal: SoundRefusal };
+
+/**
+ * The level-2 check-in sound (AUDIO_SPEC §4, FR-I9, ADR-0012).
+ *
+ * `play` takes nothing. The tone and the volume are preferences, which the shell owns and
+ * reads at the moment of delivery (ADR-0007); core knows only that a sound is due. There is
+ * no `stop`, no handle and no id, and that absence is the design: **a sound is
+ * fire-and-forget.** It ends by itself in under a second, so there is nothing to reconcile
+ * against session state and no `removeStale` analogue — ADR-0011 exists because the
+ * overlay's *persistent* on-screen presence was reconciled against `pending`, and the
+ * overlay needed reconciling precisely because it persists. The sound does not. The
+ * correct amount of reconciliation here is none.
+ */
+export type SoundPort = {
+  play(): Promise<SoundPlayResult>;
+};
+
 export type EffectPorts = {
   alarms: AlarmsPort;
   notifications: NotificationsPort;
@@ -124,6 +157,12 @@ export type EffectPorts = {
    * rather than a special case (D-088).
    */
   overlay?: OverlayPort;
+  /**
+   * Optional: absent means a level-2 decision delivers its notification and no sound —
+   * every build before Day 17, and every test that is not about the sound. The record then
+   * claims no `"sound"`, which is the honest answer rather than a special case (D-088).
+   */
+  sound?: SoundPort;
 };
 
 /** The extra ports only the delete-all flow needs (all optional: absent = skipped). */

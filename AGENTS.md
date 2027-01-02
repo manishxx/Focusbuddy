@@ -39,3 +39,36 @@ route. So:
 
 This rule exists because the architect broke it repeatedly before an implementer pointed it
 out (D-089).
+
+## Staging while others are working
+
+`git add -A` is the same fault on the commit side, and the architect committed another agent's
+half-finished `tests/e2e/overlay.mjs` with it on Day 17 (D-125). While parallel work is in flight:
+
+- stage **only your own paths**: `git add <paths>`, never `-A` or `.`;
+- before committing, run `git status --short` and account for **every** line of it — a modified
+  file you did not touch is somebody else's work in progress, not something to sweep up;
+- `git add -A` is for a tree nobody else is in.
+
+A commit is a claim about its own contents. One that says `docs(...)` and carries a partially
+retargeted test suite is a false claim, even when nothing is lost and the branch tip ends up
+correct.
+
+The same applies to the type prefix, which describes **the diff and not the reason for it**. The
+architect also shipped `789e9f3 docs(day17): …` carrying the whole audio feature — `src/core/audio/*`,
+`src/offscreen/*`, the sound adapter and five unit suites (D-133). Both faults came from the same
+habit: batching a day's records and its code into whichever commit was open, then naming the commit
+after the thinking rather than the contents. Commit the code as `feat`/`fix`, the records as `docs`,
+and if one commit must carry both, name it for the code.
+
+## Which acceptance suites a change invalidates
+
+`npm run ci` does not run the `e2e:*` suites. So before merging a change that touches state
+**shared across sessions** — the hourly carry, cooldowns, caps, stored records, preferences —
+run **every** e2e suite, not only the one for the feature you built. Day 16 added `carriedPolicy`
+and ran `e2e:overlay` six times; `e2e:alerts`, the suite about caps and cooldowns, was never run
+and was red from that commit onward (D-126). Nothing false was claimed, and that is the point:
+the hole was in what went unsaid.
+
+Where a suite is not run, the day's record names it as not run. "Green" unqualified means every
+gate, and nothing else may be called green.

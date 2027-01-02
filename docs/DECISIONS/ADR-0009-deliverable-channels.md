@@ -45,6 +45,14 @@ type Channels = ReadonlySet<DeliveryChannel>;
 - `DELIVERABLE_LEVEL_TODAY` goes. `ladderCapped` keeps its job — telling a Strict user at
   session start that their ladder cannot reach its top rung — but asks the channel set.
 
+> **Superseded on Day 17 (D-117, D-119).** The sentence above is a live promise about a function
+> that no longer exists, which is exactly the failure mode this ADR's own `DELIVERABLE_LEVEL_TODAY`
+> removal was about. "Cannot reach its top rung" was the flaw, not the job: with the overlay
+> working and the sound switched off, Strict's ladder has a hole at rung 2 and a top-rung gate says
+> nothing. The gate now asks whether **any** rung of the mode's ladder is undeliverable, reads the
+> set of missing channels directly so the undetermined ones are subtracted before it opens, and
+> `ladderCapped` is retired.
+
 ## What a Strict user actually experiences today
 
 Alert 1 → notification. Alert 2 → **notification again**, recorded as level 1 with
