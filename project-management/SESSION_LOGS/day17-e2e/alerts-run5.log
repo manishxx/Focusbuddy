@@ -1,0 +1,2225 @@
+
+> focus-buddy@0.0.1 e2e:alerts
+> node tests/e2e/alerts.mjs
+
+{
+  "ok": true,
+  "chrome": "Chrome/159.0.8154.113",
+  "extensionId": "kkemlenofdbbjkfkickmdlmopldedbcb",
+  "realIdleState": "idle",
+  "idleSignal": {
+    "dispatchAvailable": true,
+    "pins": 68,
+    "failures": 0,
+    "realStates": [
+      "idle"
+    ]
+  },
+  "notificationButtons": {
+    "dispatchAvailable": true
+  },
+  "steps": {
+    "prefs:session R, gentle": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "privateNotifications": false,
+      "quietHours": null
+    },
+    "gentleNotices": {
+      "snapshot": [],
+      "panel": []
+    },
+    "pendingHeld": {
+      "waitedMs": 1,
+      "pending": {
+        "attemptedAt": 1798841325772,
+        "createdAt": 1798841325764,
+        "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+        "host": "shop.localhost",
+        "interventionId": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+        "level": 1,
+        "tabId": 1864408644
+      },
+      "policy": {
+        "deliveredAt": [],
+        "level": 0,
+        "repeatsByEpisode": {},
+        "sessionCount": 0
+      },
+      "badge": "ON",
+      "notifications": [
+        "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+        "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+      ],
+      "created": [
+        {
+          "at": 1798841325790,
+          "buttons": [
+            "Back to task"
+          ],
+          "id": "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+          "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+          "priority": 0,
+          "requireInteraction": false,
+          "title": "Focus Buddy"
+        }
+      ]
+    },
+    "restart": {
+      "repinned": true,
+      "targetsAfterStop": 0,
+      "wokeOk": true,
+      "boot": {
+        "before": {
+          "at": 1798841235423,
+          "seq": 1
+        },
+        "after": {
+          "at": 1798841331715,
+          "seq": 2
+        },
+        "stopAt": 1798841328679
+      },
+      "realRestart": true
+    },
+    "afterRestart": {
+      "pending": null,
+      "policy": {
+        "deliveredAt": [
+          1798841325772
+        ],
+        "lastDeliveredAt": 1798841325772,
+        "level": 1,
+        "repeatsByEpisode": {
+          "ff389d7a-83f0-4f13-9671-e6e3cac781f7": 1
+        },
+        "sessionCount": 1
+      },
+      "driftPhase": "DRIFTED",
+      "badge": "?",
+      "notifications": [
+        "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+      ],
+      "checkIn": null,
+      "interventionRecords": 1
+    },
+    "ac04": {
+      "waitedMs": 1,
+      "policy": {
+        "deliveredAt": [
+          1798841325772
+        ],
+        "lastDeliveredAt": 1798841325772,
+        "level": 1,
+        "repeatsByEpisode": {
+          "ff389d7a-83f0-4f13-9671-e6e3cac781f7": 1
+        },
+        "sessionCount": 1
+      },
+      "badge": "?",
+      "title": "Focus Buddy: check-in waiting",
+      "notifications": [
+        "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+      ],
+      "checkIn": null,
+      "alertNotificationsCreatedSoFar": 1,
+      "records": [
+        {
+          "id": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel"
+          ]
+        }
+      ],
+      "panelMuted": [
+        "44 min left",
+        "This tab doesn't look like part of Linear algebra problem set. Pick what fits."
+      ],
+      "panelButtonsLive": [
+        "Goal finish my linear algebra problem set",
+        "Next step",
+        "Back to task",
+        "Take a break",
+        "Mute",
+        "End session…",
+        "Take a break",
+        "Pause session",
+        "More options",
+        "Add 15 minutes",
+        "Mute",
+        "End session…"
+      ],
+      "panelButtonsOff": [
+        "This is relevant",
+        "View what's recorded"
+      ]
+    },
+    "cooldownGentle": {
+      "waitedMs": 150022,
+      "cooldownMin": 10,
+      "sinceAttemptMs": 158026,
+      "policy": {
+        "deliveredAt": [
+          1798841325772
+        ],
+        "lastDeliveredAt": 1798841325772,
+        "level": 1,
+        "repeatsByEpisode": {
+          "ff389d7a-83f0-4f13-9671-e6e3cac781f7": 1
+        },
+        "sessionCount": 1
+      },
+      "driftPhase": "DRIFTED",
+      "alertNotificationsCreated": {
+        "atDelivery": 1,
+        "now": 1
+      },
+      "lastSeenAdvancedMs": 120011,
+      "repeatsLeft": 2
+    },
+    "backWithoutAnId": {
+      "click": {
+        "clicked": true,
+        "found": true
+      },
+      "activeTab": 1864408643,
+      "relevantTab": 1864408643,
+      "record": {
+        "sessionId": "bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+        "id": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+        "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+        "level": 1,
+        "createdAt": 1798841325764,
+        "deliveredVia": [
+          "badge",
+          "panel"
+        ]
+      }
+    },
+    "breakPartial": {
+      "started": true,
+      "state": "ON_BREAK",
+      "badge": "BRK",
+      "alarms": [
+        "fb.breakEnd",
+        "fb.stalePause"
+      ],
+      "breakOverAfterMs": 60150,
+      "breakOverSeen": true,
+      "alertCreates": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    "hourCleared": {
+      "reply": true,
+      "sessions": 0,
+      "interventions": 0,
+      "restart": {
+        "repinned": true,
+        "targetsAfterStop": 0,
+        "wokeOk": true,
+        "boot": {
+          "after": {
+            "at": 1798841556139,
+            "seq": 1
+          },
+          "stopAt": 1798841553095
+        },
+        "realRestart": false
+      }
+    },
+    "prefs:session C, strict, caps at 1, sound on, overlay off": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 1,
+        "maxPerSession": 1,
+        "overlay": {
+          "enabled": false,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        },
+        "sound": {
+          "enabled": true,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "cooldownMin": {
+          "gentle": 10,
+          "adaptive": 5,
+          "strict": 3
+        },
+        "maxPerHour": 1,
+        "maxPerSession": 1,
+        "overlay": {
+          "enabled": false,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        },
+        "sound": {
+          "enabled": true,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      },
+      "privateNotifications": false,
+      "quietHours": null
+    },
+    "carry": {
+      "deliveredAtAtStart": [],
+      "lastDeliveredAt": null,
+      "sessionCountAtStart": 0,
+      "maxPerHour": 1,
+      "maxPerSession": 1
+    },
+    "strictNotice": {
+      "snapshot": [
+        {
+          "at": 1798841561193,
+          "code": "overlay_disabled"
+        }
+      ],
+      "panel": [
+        "Full-page reminders are turned off, so that check-in arrived as a notification."
+      ],
+      "mode": "strict"
+    },
+    "strictFirst": {
+      "waitedMs": 1,
+      "policy": {
+        "deliveredAt": [
+          1798841651242
+        ],
+        "lastDeliveredAt": 1798841651242,
+        "level": 1,
+        "repeatsByEpisode": {
+          "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+        },
+        "sessionCount": 1
+      },
+      "created": [
+        {
+          "at": 1798841651241,
+          "buttons": [
+            "Back to task"
+          ],
+          "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+          "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+          "priority": 0,
+          "requireInteraction": false,
+          "title": "Focus Buddy"
+        }
+      ]
+    },
+    "strictCooldown": {
+      "cooldownMin": 3,
+      "sinceDeliveryMs": 108015,
+      "created": 1,
+      "policy": {
+        "deliveredAt": [
+          1798841651242
+        ],
+        "lastDeliveredAt": 1798841651242,
+        "level": 1,
+        "repeatsByEpisode": {
+          "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+        },
+        "sessionCount": 1
+      },
+      "driftPhase": "DRIFTED"
+    },
+    "strictCaps": {
+      "sinceDeliveryMs": 225012,
+      "cooldownMs": 180000,
+      "maxPerHour": 1,
+      "maxPerSession": 1,
+      "created": 1,
+      "policy": {
+        "deliveredAt": [
+          1798841651242
+        ],
+        "lastDeliveredAt": 1798841651242,
+        "level": 1,
+        "repeatsByEpisode": {
+          "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+        },
+        "sessionCount": 1
+      },
+      "driftPhase": "DRIFTED",
+      "lastSeenAdvancedMs": 179968
+    },
+    "prefs:session C, caps lifted": {
+      "wrote": {
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "readBack": {
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "privateNotifications": false,
+      "quietHours": null
+    },
+    "capsLifted": {
+      "waitedMs": 16053,
+      "maxPerHour": 6,
+      "maxPerSession": 12,
+      "policy": {
+        "deliveredAt": [
+          1798841651242,
+          1798841891443
+        ],
+        "lastDeliveredAt": 1798841891443,
+        "level": 2,
+        "repeatsByEpisode": {
+          "edee6065-a2db-4967-ac17-4fa2fb360221": 2
+        },
+        "sessionCount": 2
+      },
+      "created": [
+        {
+          "at": 1798841651241,
+          "buttons": [
+            "Back to task"
+          ],
+          "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+          "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+          "priority": 0,
+          "requireInteraction": false,
+          "title": "Focus Buddy"
+        },
+        {
+          "at": 1798841891224,
+          "buttons": [
+            "Back to task"
+          ],
+          "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+          "message": "Linear algebra problem set is waiting when you are.",
+          "priority": 2,
+          "requireInteraction": true,
+          "title": "Time to head back?"
+        }
+      ],
+      "checkIn": {
+        "interventionId": "06245a8f-6ff1-470d-9d3c-f9bb550e5508",
+        "level": 2
+      }
+    },
+    "levelTwo": {
+      "policyLevel": 2,
+      "snapshotCheckIn": {
+        "interventionId": "06245a8f-6ff1-470d-9d3c-f9bb550e5508",
+        "level": 2
+      },
+      "records": [
+        {
+          "level": 2,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification",
+            "sound"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        }
+      ],
+      "recordKeys": [
+        "createdAt",
+        "deliveredVia",
+        "episodeId",
+        "id",
+        "level",
+        "sessionId"
+      ]
+    },
+    "sound": {
+      "entries": [
+        {
+          "at": 1798841891270,
+          "call": "createDocument",
+          "justification": "Plays the check-in sound for a level-2 reminder (FR-I9).",
+          "ok": true,
+          "reasons": [
+            "AUDIO_PLAYBACK"
+          ],
+          "url": "chrome-extension://kkemlenofdbbjkfkickmdlmopldedbcb/offscreen.html"
+        },
+        {
+          "at": 1798841891442,
+          "call": "sendMessage",
+          "kind": "fb.sound.play",
+          "reply": {
+            "contextState": "running",
+            "ok": true,
+            "pitchHz": 523.25,
+            "startSec": 0,
+            "tone": "chime"
+          },
+          "tone": "chime"
+        }
+      ],
+      "productCreates": [
+        {
+          "at": 1798841891270,
+          "call": "createDocument",
+          "justification": "Plays the check-in sound for a level-2 reminder (FR-I9).",
+          "ok": true,
+          "reasons": [
+            "AUDIO_PLAYBACK"
+          ],
+          "url": "chrome-extension://kkemlenofdbbjkfkickmdlmopldedbcb/offscreen.html"
+        }
+      ],
+      "productPlays": [
+        {
+          "at": 1798841891442,
+          "call": "sendMessage",
+          "kind": "fb.sound.play",
+          "reply": {
+            "contextState": "running",
+            "ok": true,
+            "pitchHz": 523.25,
+            "startSec": 0,
+            "tone": "chime"
+          },
+          "tone": "chime"
+        }
+      ],
+      "offscreenContexts": [
+        {
+          "type": "OFFSCREEN_DOCUMENT",
+          "url": "chrome-extension://kkemlenofdbbjkfkickmdlmopldedbcb/offscreen.html"
+        }
+      ]
+    },
+    "soundControls": {
+      "createReply": "Only a single offscreen document may be created.",
+      "playReply": {
+        "ok": true,
+        "tone": "bell",
+        "pitchHz": 441,
+        "startSec": 2.72,
+        "contextState": "running"
+      },
+      "logged": 2,
+      "controlEntries": [
+        {
+          "call": "createDocument",
+          "justification": "e2e positive control",
+          "ok": false
+        },
+        {
+          "call": "sendMessage",
+          "justification": null,
+          "ok": true
+        }
+      ]
+    },
+    "hourClearedM": {
+      "reply": true,
+      "sessions": 0,
+      "interventions": 0,
+      "restart": {
+        "repinned": true,
+        "targetsAfterStop": 0,
+        "wokeOk": true,
+        "boot": {
+          "after": {
+            "at": 1798841901446,
+            "seq": 1
+          },
+          "stopAt": 1798841898407
+        },
+        "realRestart": false
+      }
+    },
+    "prefs:session M, gentle": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "maxPerHour": 6,
+        "maxPerSession": 12
+      },
+      "privateNotifications": false,
+      "quietHours": null
+    },
+    "mute": {
+      "reply": {
+        "id": "e2e-alerts-22",
+        "ok": true,
+        "data": {
+          "mutedUntil": 1798842801497
+        }
+      },
+      "mutedUntil": 1798842801497
+    },
+    "mutedDrift": {
+      "policy": {
+        "deliveredAt": [],
+        "level": 0,
+        "mutedUntil": 1798842801497,
+        "repeatsByEpisode": {},
+        "sessionCount": 0
+      },
+      "driftPhase": "DRIFTED",
+      "created": 0,
+      "badge": "ON",
+      "notifications": [
+        "fb.start.0440b6a5-204b-4822-ad97-8d35a9a380f7"
+      ]
+    },
+    "unmuted": {
+      "reply": {
+        "id": "e2e-alerts-23",
+        "ok": true,
+        "data": {
+          "mutedUntil": null
+        }
+      },
+      "waitedMs": 20061,
+      "policy": {
+        "deliveredAt": [
+          1798842081517
+        ],
+        "lastDeliveredAt": 1798842081517,
+        "level": 1,
+        "repeatsByEpisode": {
+          "fc421e49-e352-4548-a522-a82b5c1bc5de": 1
+        },
+        "sessionCount": 1
+      },
+      "created": 1,
+      "badge": "?"
+    },
+    "respondBack": {
+      "click": {
+        "clicked": true,
+        "found": true
+      },
+      "record": {
+        "sessionId": "0440b6a5-204b-4822-ad97-8d35a9a380f7",
+        "id": "a2c835c3-571c-4593-9a58-4b1661c51868",
+        "episodeId": "fc421e49-e352-4548-a522-a82b5c1bc5de",
+        "level": 1,
+        "createdAt": 1798842081496,
+        "deliveredVia": [
+          "badge",
+          "panel",
+          "notification"
+        ],
+        "response": "back",
+        "respondedAt": 1798842087575
+      },
+      "activeTab": 1864408655,
+      "relevantTab": 1864408655
+    },
+    "respondBackAgain": {
+      "dispatched": {
+        "dispatched": true
+      },
+      "movedAway": 1864408656,
+      "refocused": 1864408655,
+      "irrelevantTab": 1864408656,
+      "relevantTab": 1864408655,
+      "before": 1798842087575,
+      "after": 1798842087575
+    },
+    "privacy": {
+      "sweptAreas": [
+        "local",
+        "session",
+        "sessions",
+        "segments",
+        "interventions"
+      ],
+      "storedBytes": 3275,
+      "counts": {
+        "sessions": 0,
+        "segments": 4,
+        "interventions": 1
+      },
+      "forbiddenFound": [],
+      "hostsOutsideTheirFields": [],
+      "interventionKeys": [
+        "createdAt",
+        "deliveredVia",
+        "episodeId",
+        "id",
+        "level",
+        "respondedAt",
+        "response",
+        "sessionId"
+      ],
+      "checkInCopySwept": 1,
+      "scratchKeyExcluded": "__fb_e2e_creates"
+    },
+    "prefs:session D, strict, SOUND OFF, overlay on": {
+      "wrote": {
+        "driftThresholdSec": 60,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        },
+        "sound": {
+          "enabled": false,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      },
+      "readBack": {
+        "driftThresholdSec": 60,
+        "overlay": {
+          "enabled": true,
+          "countdownSec": 5,
+          "showTaskLabel": false
+        },
+        "sound": {
+          "enabled": false,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      },
+      "privateNotifications": false,
+      "quietHours": null
+    },
+    "soundOffNotice": {
+      "before": [],
+      "after": [
+        "sound_disabled"
+      ],
+      "added": [
+        "sound_disabled"
+      ],
+      "panel": [
+        "Check-in sounds are turned off, so that check-in arrived without one."
+      ],
+      "sessionCount": 0,
+      "soundInWorker": {
+        "enabled": false,
+        "tone": "chime",
+        "volume": 0.5
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "the service worker's chrome bindings came up",
+      "pass": true
+    },
+    {
+      "name": "sw.ts has really evaluated before anything is patched into its worker",
+      "pass": true,
+      "detail": {
+        "woke": true,
+        "boot": {
+          "at": 1798841235423,
+          "seq": 1
+        }
+      }
+    },
+    {
+      "name": "the harness can supply the ACTIVE_INPUT platform signal the drift rule needs, on both paths the shell reads it from",
+      "pass": true,
+      "detail": {
+        "reported": "idle",
+        "queryPatched": true,
+        "canDispatch": true
+      }
+    },
+    {
+      "name": "the harness can record what Chrome is really asked to show",
+      "pass": true,
+      "detail": {
+        "wrapped": true,
+        "holdAlerts": false
+      }
+    },
+    {
+      "name": "the session is built from a real parse of a real sentence",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "taskLabel": "Linear algebra problem set",
+        "plannedMin": 45
+      }
+    },
+    {
+      "name": "prefs (session R, gentle): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "session R: privateNotifications is off and quiet hours are unset, so the copy asserted below is the copy in force",
+      "pass": true,
+      "detail": {
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "session R: a Gentle session starts from the panel",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-5",
+        "ok": true,
+        "data": {
+          "sessionId": "bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+        }
+      }
+    },
+    {
+      "name": "D-067 / D-117: a GENTLE session raises NO ladder notice at all — neither `sound_disabled` nor `overlay_disabled`, in the snapshot or in the panel's words — and the widened gate does not change that, because Gentle's ladder is rung 1 and rung 1 is the notification (the other half of session C, which IS told something by these same two readers)",
+      "pass": true,
+      "detail": {
+        "snapshot": [],
+        "panel": []
+      }
+    },
+    {
+      "name": "session R: the §4.4 window can be held open",
+      "pass": true,
+      "detail": {
+        "wrapped": true,
+        "holdAlerts": true
+      }
+    },
+    {
+      "name": "session R: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session R: attention is ACTIVE_INPUT at DRIFT_PENDING, so the accumulator can count",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 1015,
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session R: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT",
+        "reason": "not_allowed_no_match"
+      }
+    },
+    {
+      "name": "session R: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 84232,
+        "attention": "ACTIVE_INPUT",
+        "drift": {
+          "accumulatedMs": 84212,
+          "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+          "phase": "DRIFTED",
+          "since": 1798841325764
+        }
+      }
+    },
+    {
+      "name": "§4.1: `pending` is persisted BEFORE the delivery settles — one intervention in flight and NOTHING counted",
+      "pass": true,
+      "detail": {
+        "waitedMs": 1,
+        "pending": {
+          "attemptedAt": 1798841325772,
+          "createdAt": 1798841325764,
+          "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+          "host": "shop.localhost",
+          "interventionId": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+          "level": 1,
+          "tabId": 1864408644
+        },
+        "policy": {
+          "deliveredAt": [],
+          "level": 0,
+          "repeatsByEpisode": {},
+          "sessionCount": 0
+        },
+        "badge": "ON",
+        "notifications": [
+          "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+          "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+        ],
+        "created": [
+          {
+            "at": 1798841325790,
+            "buttons": [
+              "Back to task"
+            ],
+            "id": "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+            "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+            "priority": 0,
+            "requireInteraction": false,
+            "title": "Focus Buddy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "session R: the notification Chrome was asked for really exists while the delivery is unsettled",
+      "pass": true,
+      "detail": {
+        "notifications": [
+          "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+          "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+        ],
+        "created": 1
+      }
+    },
+    {
+      "name": "§4.4 / D-080: the attempt is stamped DURABLY before Chrome is asked — `pending.attemptedAt` is in storage while the create is still in flight",
+      "pass": true,
+      "detail": {
+        "createdAt": 1798841325764,
+        "attemptedAt": 1798841325772,
+        "createCalledAt": 1798841325790
+      }
+    },
+    {
+      "name": "AC-04: the check-in carries the task name, in the words the bank gives for a first alert",
+      "pass": true,
+      "detail": {
+        "got": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+        "expected": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+        "task": "Linear algebra problem set"
+      }
+    },
+    {
+      "name": "FR-I5 / D-078: it was created with exactly one check-in button, Back to task, and level 1 does not demand interaction",
+      "pass": true,
+      "detail": {
+        "at": 1798841325790,
+        "buttons": [
+          "Back to task"
+        ],
+        "id": "fb.alert.bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+        "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+        "priority": 0,
+        "requireInteraction": false,
+        "title": "Focus Buddy"
+      }
+    },
+    {
+      "name": "§4.3: the check-in badge is NOT set by a delivery that has not settled — it is still ON, not ?",
+      "pass": true,
+      "detail": {
+        "badge": "ON",
+        "title": "Focus session on: Linear algebra problem set, 44 min left"
+      }
+    },
+    {
+      "name": "session R: no InterventionRecord is written before the delivery settles",
+      "pass": true
+    },
+    {
+      "name": "session R: the check-in notification is out of the way before the worker is killed",
+      "pass": true,
+      "detail": {
+        "cleared": true,
+        "after": [
+          "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+        ]
+      }
+    },
+    {
+      "name": "session R: the service worker was really stopped and really came back (no targets, then a higher boot seq stamped after the stop)",
+      "pass": true,
+      "detail": {
+        "repinned": true,
+        "targetsAfterStop": 0,
+        "wokeOk": true,
+        "boot": {
+          "before": {
+            "at": 1798841235423,
+            "seq": 1
+          },
+          "after": {
+            "at": 1798841331715,
+            "seq": 2
+          },
+          "stopAt": 1798841328679
+        },
+        "realRestart": true
+      }
+    },
+    {
+      "name": "session R: the attention signal went back on after the restart",
+      "pass": true,
+      "detail": {
+        "repinned": true,
+        "targetsAfterStop": 0,
+        "wokeOk": true,
+        "boot": {
+          "before": {
+            "at": 1798841235423,
+            "seq": 1
+          },
+          "after": {
+            "at": 1798841331715,
+            "seq": 2
+          },
+          "stopAt": 1798841328679
+        },
+        "realRestart": true
+      }
+    },
+    {
+      "name": "session R: the notification spy is back, without the hold",
+      "pass": true,
+      "detail": {
+        "wrapped": true,
+        "holdAlerts": false
+      }
+    },
+    {
+      "name": "§4.4: the surviving `pending` is CLEARED by startup, and no second `pending` is left in its place",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "§4.4 / D-080: the survivor is SETTLED, not replaced — exactly one InterventionRecord exists and its id is the survivor's own, not a fresh intervention's",
+      "pass": true,
+      "detail": {
+        "survivor": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+        "records": [
+          {
+            "sessionId": "bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+            "id": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+            "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+            "level": 1,
+            "createdAt": 1798841325764,
+            "deliveredVia": [
+              "badge",
+              "panel"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "§4.4 / D-082a: the record claims only the channels that really carried it — `[badge, panel]`, with `notification` ABSENT, because all anyone can say is that Chrome was asked",
+      "pass": true,
+      "detail": [
+        "badge",
+        "panel"
+      ]
+    },
+    {
+      "name": "§4.4 / D-080: it COUNTED — one delivery, one `deliveredAt`, the episode's repeats at 1 — so the cooldown is spent and the next check-in must wait its turn",
+      "pass": true,
+      "detail": {
+        "policy": {
+          "deliveredAt": [
+            1798841325772
+          ],
+          "lastDeliveredAt": 1798841325772,
+          "level": 1,
+          "repeatsByEpisode": {
+            "ff389d7a-83f0-4f13-9671-e6e3cac781f7": 1
+          },
+          "sessionCount": 1
+        }
+      }
+    },
+    {
+      "name": "§4.4 / D-080: the counters are dated to the ATTEMPT, not to the restart — a worker that was down for an hour must not start a fresh cooldown now",
+      "pass": true,
+      "detail": {
+        "attemptedAt": 1798841325772,
+        "lastDeliveredAt": 1798841325772,
+        "bootAfter": 1798841331715
+      }
+    },
+    {
+      "name": "§4.4: the survivor is never RE-SHOWN — the notification cleared before the kill does not come back, and the wake created no check-in notification of its own",
+      "pass": true,
+      "detail": {
+        "notifications": [
+          "fb.start.bb4bb796-3c7f-4b7b-a3a7-90513943493f"
+        ],
+        "alertCreatesRecorded": 1
+      }
+    },
+    {
+      "name": "the preferences this run depends on are valid AS STORED: a real boot parsed them without resetting a field (no prefs_reset notice)",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "session R: the session itself survived the restart and is still DRIFTED, so what follows is the same episode",
+      "pass": true,
+      "detail": {
+        "state": "ACTIVE",
+        "drift": {
+          "accumulatedMs": 84212,
+          "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+          "phase": "DRIFTED",
+          "since": 1798841331754
+        }
+      }
+    },
+    {
+      "name": "AC-04: the badge and the tooltip say a check-in is waiting — ? and the check-in tooltip (UX_GUIDELINES §2.1) — because the settle emits `show()` like a delivery",
+      "pass": true,
+      "detail": {
+        "badge": "?",
+        "title": "Focus Buddy: check-in waiting"
+      }
+    },
+    {
+      "name": "AC-04: the panel shows the check-in card, named for the task, while the session is drifted",
+      "pass": true,
+      "detail": {
+        "muted": [
+          "44 min left",
+          "This tab doesn't look like part of Linear algebra problem set. Pick what fits."
+        ],
+        "status": "drifted"
+      }
+    },
+    {
+      "name": "§4.4: the settled survivor's id does NOT survive the worker — the snapshot carries no `checkIn`, though the record it would name was written by this wake (`lastIntervention` is worker memory and nothing re-seeds it)",
+      "pass": true,
+      "detail": {
+        "checkIn": null,
+        "recordThatWouldBeAnswered": "dc52f90a-e2e6-47ad-b223-040e282578a2"
+      }
+    },
+    {
+      "name": "§4.4: the panel offers Back to task anyway — with no id to name it falls back to `recovery.focusLastTab`, so the user is never stranded by a restart",
+      "pass": true,
+      "detail": {
+        "live": [
+          "Goal finish my linear algebra problem set",
+          "Next step",
+          "Back to task",
+          "Take a break",
+          "Mute",
+          "End session…",
+          "Take a break",
+          "Pause session",
+          "More options",
+          "Add 15 minutes",
+          "Mute",
+          "End session…"
+        ],
+        "off": [
+          "This is relevant",
+          "View what's recorded"
+        ]
+      }
+    },
+    {
+      "name": "FR-I5: the panel is honest about the action this build does not have — This is relevant is shown, and shown as not available",
+      "pass": true,
+      "detail": {
+        "off": [
+          "This is relevant",
+          "View what's recorded"
+        ],
+        "live": [
+          "Goal finish my linear algebra problem set",
+          "Next step",
+          "Back to task",
+          "Take a break",
+          "Mute",
+          "End session…",
+          "Take a break",
+          "Pause session",
+          "More options",
+          "Add 15 minutes",
+          "Mute",
+          "End session…"
+        ]
+      }
+    },
+    {
+      "name": "AC-04 / D-080: the settled survivor SPENT the cooldown — five ticks later the same drifted episode has had nothing more, no notification was created, the count is still one, and the engine was demonstrably still evaluating",
+      "pass": true,
+      "detail": {
+        "waitedMs": 150022,
+        "cooldownMin": 10,
+        "sinceAttemptMs": 158026,
+        "policy": {
+          "deliveredAt": [
+            1798841325772
+          ],
+          "lastDeliveredAt": 1798841325772,
+          "level": 1,
+          "repeatsByEpisode": {
+            "ff389d7a-83f0-4f13-9671-e6e3cac781f7": 1
+          },
+          "sessionCount": 1
+        },
+        "driftPhase": "DRIFTED",
+        "alertNotificationsCreated": {
+          "atDelivery": 1,
+          "now": 1
+        },
+        "lastSeenAdvancedMs": 120011,
+        "repeatsLeft": 2
+      }
+    },
+    {
+      "name": "FR-R2 / §4.4: Back to task with no check-in id still brings the last RELEVANT tab to the front, and records NOTHING against the survivor — an invented response would be a false record",
+      "pass": true,
+      "detail": {
+        "click": {
+          "clicked": true,
+          "found": true
+        },
+        "activeTab": 1864408643,
+        "relevantTab": 1864408643,
+        "record": {
+          "sessionId": "bb4bb796-3c7f-4b7b-a3a7-90513943493f",
+          "id": "dc52f90a-e2e6-47ad-b223-040e282578a2",
+          "episodeId": "ff389d7a-83f0-4f13-9671-e6e3cac781f7",
+          "level": 1,
+          "createdAt": 1798841325764,
+          "deliveredVia": [
+            "badge",
+            "panel"
+          ]
+        }
+      }
+    },
+    {
+      "name": "AC-08: break.start from the panel puts the session ON_BREAK, with the break badge and the break-end alarm",
+      "pass": true,
+      "detail": {
+        "started": true,
+        "state": "ON_BREAK",
+        "badge": "BRK",
+        "alarms": [
+          "fb.breakEnd",
+          "fb.stalePause"
+        ],
+        "breakOverAfterMs": 60150,
+        "breakOverSeen": true,
+        "alertCreates": {
+          "before": 1,
+          "after": 1
+        }
+      }
+    },
+    {
+      "name": "AC-08 (ONE-SIDED): no check-in is delivered across the break, and the break-over prompt still arrives — but Gentle's cooldown is also in force here, so the silence has two sufficient causes and this check cannot tell them apart",
+      "pass": true,
+      "detail": {
+        "started": true,
+        "state": "ON_BREAK",
+        "badge": "BRK",
+        "alarms": [
+          "fb.breakEnd",
+          "fb.stalePause"
+        ],
+        "breakOverAfterMs": 60150,
+        "breakOverSeen": true,
+        "alertCreates": {
+          "before": 1,
+          "after": 1
+        }
+      }
+    },
+    {
+      "name": "session R: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-8",
+        "ok": true
+      }
+    },
+    {
+      "name": "the hour before session C is emptied by the product's own Delete all data, and the worker comes back — so session C's hourly cap starts from nothing rather than from session R's delivery (ADR-0010's carry), which is the attribution AC-06's checks below claim",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "sessions": 0,
+        "interventions": 0,
+        "restart": {
+          "repinned": true,
+          "targetsAfterStop": 0,
+          "wokeOk": true,
+          "boot": {
+            "after": {
+              "at": 1798841556139,
+              "seq": 1
+            },
+            "stopAt": 1798841553095
+          },
+          "realRestart": false
+        }
+      }
+    },
+    {
+      "name": "the notification spy is back after that restart, without the hold",
+      "pass": true,
+      "detail": {
+        "wrapped": true,
+        "holdAlerts": false
+      }
+    },
+    {
+      "name": "the sound spies are back on the worker that will deliver level 2 — both wrappers in place after the restart",
+      "pass": true,
+      "detail": {
+        "createWrapped": true,
+        "sendWrapped": true
+      }
+    },
+    {
+      "name": "prefs (session C, strict, caps at 1, sound on, overlay off): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 1,
+          "maxPerSession": 1,
+          "overlay": {
+            "enabled": false,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          },
+          "sound": {
+            "enabled": true,
+            "tone": "chime",
+            "volume": 0.5
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "cooldownMin": {
+            "gentle": 10,
+            "adaptive": 5,
+            "strict": 3
+          },
+          "maxPerHour": 1,
+          "maxPerSession": 1,
+          "overlay": {
+            "enabled": false,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          },
+          "sound": {
+            "enabled": true,
+            "tone": "chime",
+            "volume": 0.5
+          }
+        },
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "session C (the fixture): the worker reads the sound back ON and the overlay OFF, so the sentence asserted below is about a ladder missing exactly one rung, and the level asserted further down is about a deliverable rung 2",
+      "pass": true,
+      "detail": {
+        "sound": {
+          "enabled": true,
+          "tone": "chime",
+          "volume": 0.5
+        },
+        "overlay": {
+          "countdownSec": 5,
+          "enabled": false,
+          "showTaskLabel": false
+        }
+      }
+    },
+    {
+      "name": "session C: a Strict session starts from the panel",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-13",
+        "ok": true,
+        "data": {
+          "sessionId": "71494b56-4791-4b15-89e6-02fa22273bb0"
+        }
+      }
+    },
+    {
+      "name": "D-067 / D-102 / D-115: a STRICT session, whose ladder cannot reach rung 3 on this profile, raises `overlay_disabled` — the highest rung this user has given up — as soon as the session exists, and NOT a second sentence about the sound, which is on",
+      "pass": true,
+      "detail": [
+        {
+          "at": 1798841561193,
+          "code": "overlay_disabled"
+        }
+      ]
+    },
+    {
+      "name": "D-072: that notice REACHES THE PANEL, in the bank's own words — the half that was published and never shown until Day 15",
+      "pass": true,
+      "detail": [
+        "Full-page reminders are turned off, so that check-in arrived as a notification."
+      ]
+    },
+    {
+      "name": "session C: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session C: attention is ACTIVE_INPUT at DRIFT_PENDING, so the accumulator can count",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 1013,
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session C: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT",
+        "reason": "not_allowed_no_match"
+      }
+    },
+    {
+      "name": "session C: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 84238,
+        "attention": "ACTIVE_INPUT",
+        "drift": {
+          "accumulatedMs": 84210,
+          "episodeId": "edee6065-a2db-4967-ac17-4fa2fb360221",
+          "phase": "DRIFTED",
+          "since": 1798841651210
+        }
+      }
+    },
+    {
+      "name": "session C: the first check-in of the Strict session is delivered and counted once",
+      "pass": true,
+      "detail": {
+        "waitedMs": 1,
+        "policy": {
+          "deliveredAt": [
+            1798841651242
+          ],
+          "lastDeliveredAt": 1798841651242,
+          "level": 1,
+          "repeatsByEpisode": {
+            "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+          },
+          "sessionCount": 1
+        },
+        "created": [
+          {
+            "at": 1798841651241,
+            "buttons": [
+              "Back to task"
+            ],
+            "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+            "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+            "priority": 0,
+            "requireInteraction": false,
+            "title": "Focus Buddy"
+          }
+        ]
+      }
+    },
+    {
+      "name": "§3 / §5.2: Strict's first rung is level 1 — the notification — so the user sees the level-1 copy, and nothing above it has been decided yet",
+      "pass": true,
+      "detail": {
+        "level": 1,
+        "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?"
+      }
+    },
+    {
+      "name": "AC-06: inside the cooldown, nothing more is delivered — and the state says why this is the cooldown's doing: still DRIFTED, not muted, two repeats left, neither cap reached at the time of the first delivery",
+      "pass": true,
+      "detail": {
+        "cooldownMin": 3,
+        "sinceDeliveryMs": 108015,
+        "created": 1,
+        "policy": {
+          "deliveredAt": [
+            1798841651242
+          ],
+          "lastDeliveredAt": 1798841651242,
+          "level": 1,
+          "repeatsByEpisode": {
+            "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+          },
+          "sessionCount": 1
+        },
+        "driftPhase": "DRIFTED"
+      }
+    },
+    {
+      "name": "AC-06: past the cooldown the caps hold the line — one delivery in a session capped at one per session and one per hour, with the episode still DRIFTED and the engine still evaluating (lastSeenAt advanced)",
+      "pass": true,
+      "detail": {
+        "sinceDeliveryMs": 225012,
+        "cooldownMs": 180000,
+        "maxPerHour": 1,
+        "maxPerSession": 1,
+        "created": 1,
+        "policy": {
+          "deliveredAt": [
+            1798841651242
+          ],
+          "lastDeliveredAt": 1798841651242,
+          "level": 1,
+          "repeatsByEpisode": {
+            "edee6065-a2db-4967-ac17-4fa2fb360221": 1
+          },
+          "sessionCount": 1
+        },
+        "driftPhase": "DRIFTED",
+        "lastSeenAdvancedMs": 179968
+      }
+    },
+    {
+      "name": "prefs (session C, caps lifted): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "readBack": {
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "AC-06 (the control that makes the two checks above mean something): with the caps lifted and NOTHING else changed, the second check-in arrives on the next tick",
+      "pass": true,
+      "detail": {
+        "waitedMs": 16053,
+        "maxPerHour": 6,
+        "maxPerSession": 12,
+        "policy": {
+          "deliveredAt": [
+            1798841651242,
+            1798841891443
+          ],
+          "lastDeliveredAt": 1798841891443,
+          "level": 2,
+          "repeatsByEpisode": {
+            "edee6065-a2db-4967-ac17-4fa2fb360221": 2
+          },
+          "sessionCount": 2
+        },
+        "created": [
+          {
+            "at": 1798841651241,
+            "buttons": [
+              "Back to task"
+            ],
+            "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+            "message": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+            "priority": 0,
+            "requireInteraction": false,
+            "title": "Focus Buddy"
+          },
+          {
+            "at": 1798841891224,
+            "buttons": [
+              "Back to task"
+            ],
+            "id": "fb.alert.71494b56-4791-4b15-89e6-02fa22273bb0",
+            "message": "Linear algebra problem set is waiting when you are.",
+            "priority": 2,
+            "requireInteraction": true,
+            "title": "Time to head back?"
+          }
+        ],
+        "checkIn": {
+          "interventionId": "06245a8f-6ff1-470d-9d3c-f9bb550e5508",
+          "level": 2
+        }
+      }
+    },
+    {
+      "name": "§1.3 / D-116: the repeat that escalates to rung 2 does not open a fresh conversation — it is the LEVEL-2 copy (`alert.l2.title` / `alert.l2.body.noNext`), carrying the task label, and it is neither the opening nudge nor a second copy of it",
+      "pass": true,
+      "detail": {
+        "first": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?",
+        "repeat": "Linear algebra problem set is waiting when you are.",
+        "title": "Time to head back?"
+      }
+    },
+    {
+      "name": "FR-I5 / §3: and that level-2 notification is the more insistent one Chrome was really asked for — priority 2 and `requireInteraction`, where the level-1 check-in before it had neither",
+      "pass": true,
+      "detail": {
+        "levelOne": {
+          "priority": 0,
+          "requireInteraction": false
+        },
+        "levelTwo": {
+          "priority": 2,
+          "requireInteraction": true
+        }
+      }
+    },
+    {
+      "name": "§5.2 / D-116: the repeat Strict escalates to rung 2 is DELIVERED AT LEVEL 2 — it no longer clamps to level 1, because `\"sound\"` is in the deliverable channel set for the first time since Day 03 — and the panel is told the same level the policy decided",
+      "pass": true,
+      "detail": {
+        "level": 2,
+        "snapshot": {
+          "interventionId": "06245a8f-6ff1-470d-9d3c-f9bb550e5508",
+          "level": 2
+        }
+      }
+    },
+    {
+      "name": "§8.10 / D-088 / AUDIO_SPEC §6.1: the level-2 record names the channel that carried it — `deliveredVia` is the notification plus `\"sound\"`, added by the shell only because the offscreen document answered that a tone was scheduled on a running context, and it does NOT claim the overlay, which this profile cannot host",
+      "pass": true,
+      "detail": {
+        "policyLevel": 2,
+        "snapshotCheckIn": {
+          "interventionId": "06245a8f-6ff1-470d-9d3c-f9bb550e5508",
+          "level": 2
+        },
+        "records": [
+          {
+            "level": 2,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification",
+              "sound"
+            ]
+          },
+          {
+            "level": 1,
+            "deliveredVia": [
+              "badge",
+              "panel",
+              "notification"
+            ]
+          }
+        ],
+        "recordKeys": [
+          "createdAt",
+          "deliveredVia",
+          "episodeId",
+          "id",
+          "level",
+          "sessionId"
+        ]
+      }
+    },
+    {
+      "name": "D-107, kept honest: the level-1 record of the same episode does NOT name the sound — so `\"sound\"` in the record above is the shell reporting a delivery it really made, and not a channel every record of this build carries",
+      "pass": true,
+      "detail": [
+        {
+          "level": 2,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification",
+            "sound"
+          ]
+        },
+        {
+          "level": 1,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AUDIO_SPEC §3 / §5 / §6.6: the product created the offscreen document with reason AUDIO_PLAYBACK and no other, at `offscreen.html`, to deliver this check-in — read from the arguments it really passed, because `chrome.runtime.getContexts` reports the document and carries no reason",
+      "pass": true,
+      "detail": {
+        "creates": [
+          {
+            "at": 1798841891270,
+            "call": "createDocument",
+            "justification": "Plays the check-in sound for a level-2 reminder (FR-I9).",
+            "ok": true,
+            "reasons": [
+              "AUDIO_PLAYBACK"
+            ],
+            "url": "chrome-extension://kkemlenofdbbjkfkickmdlmopldedbcb/offscreen.html"
+          }
+        ],
+        "contexts": [
+          {
+            "type": "OFFSCREEN_DOCUMENT",
+            "url": "chrome-extension://kkemlenofdbbjkfkickmdlmopldedbcb/offscreen.html"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AUDIO_SPEC §6.6: the play message reached that document and the document answered — one `fb.sound.play` for this delivery, carrying the tone the preference names, and a reply whose `contextState` is `running`, which is an `AudioContext` that was really constructed and really resumed. It is NOT a claim that anything was audible: see the skip at the end of this file",
+      "pass": true,
+      "detail": {
+        "plays": [
+          {
+            "at": 1798841891442,
+            "call": "sendMessage",
+            "kind": "fb.sound.play",
+            "reply": {
+              "contextState": "running",
+              "ok": true,
+              "pitchHz": 523.25,
+              "startSec": 0,
+              "tone": "chime"
+            },
+            "tone": "chime"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the control for BOTH sound observers: the harness's own `createDocument` and `sendMessage`, through the same wrapped functions, are recorded in the same log — so the two checks above are reading an observer that works, not an empty world (D-118)",
+      "pass": true,
+      "detail": {
+        "createReply": "Only a single offscreen document may be created.",
+        "playReply": {
+          "ok": true,
+          "tone": "bell",
+          "pitchHz": 441,
+          "startSec": 2.72,
+          "contextState": "running"
+        },
+        "logged": 2,
+        "controlEntries": [
+          {
+            "call": "createDocument",
+            "justification": "e2e positive control",
+            "ok": false
+          },
+          {
+            "call": "sendMessage",
+            "justification": null,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "session C: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-16",
+        "ok": true
+      }
+    },
+    {
+      "name": "the hour before session M is emptied the same way, so the mute control below measures the mute and not a ten-minute Gentle cooldown carried from session C (ADR-0010 carries `lastDeliveredAt` too)",
+      "pass": true,
+      "detail": {
+        "reply": true,
+        "sessions": 0,
+        "interventions": 0,
+        "restart": {
+          "repinned": true,
+          "targetsAfterStop": 0,
+          "wokeOk": true,
+          "boot": {
+            "after": {
+              "at": 1798841901446,
+              "seq": 1
+            },
+            "stopAt": 1798841898407
+          },
+          "realRestart": false
+        }
+      }
+    },
+    {
+      "name": "the notification spy is back after that restart too, without the hold",
+      "pass": true,
+      "detail": {
+        "wrapped": true,
+        "holdAlerts": false
+      }
+    },
+    {
+      "name": "prefs (session M, gentle): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "maxPerHour": 6,
+          "maxPerSession": 12
+        },
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "session M: a third session starts from the panel",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-21",
+        "ok": true,
+        "data": {
+          "sessionId": "0440b6a5-204b-4822-ad97-8d35a9a380f7"
+        }
+      }
+    },
+    {
+      "name": "FR-I11: mute.set through the router mutes the session, and the panel is told when the quiet ends",
+      "pass": true,
+      "detail": {
+        "reply": {
+          "id": "e2e-alerts-22",
+          "ok": true,
+          "data": {
+            "mutedUntil": 1798842801497
+          }
+        },
+        "mutedUntil": 1798842801497
+      }
+    },
+    {
+      "name": "session M: the session starts on_task on the relevant page, with attention ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "status": "on_task",
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session M: attention is ACTIVE_INPUT at DRIFT_PENDING, so the accumulator can count",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 1013,
+        "attention": "ACTIVE_INPUT"
+      }
+    },
+    {
+      "name": "session M: the page the drift is about really is LIKELY_IRRELEVANT to the classifier",
+      "pass": true,
+      "detail": {
+        "host": "shop.localhost",
+        "class": "LIKELY_IRRELEVANT",
+        "reason": "not_allowed_no_match"
+      }
+    },
+    {
+      "name": "session M: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT",
+      "pass": true,
+      "detail": {
+        "reached": true,
+        "afterMs": 84244,
+        "attention": "ACTIVE_INPUT",
+        "drift": {
+          "accumulatedMs": 84229,
+          "episodeId": "fc421e49-e352-4548-a522-a82b5c1bc5de",
+          "phase": "DRIFTED",
+          "since": 1798841991499
+        }
+      }
+    },
+    {
+      "name": "FR-I11 / §2.1: a muted session that reaches DRIFTED with both caps free and no prior delivery is left completely alone — no notification, no count, no check-in badge",
+      "pass": true,
+      "detail": {
+        "policy": {
+          "deliveredAt": [],
+          "level": 0,
+          "mutedUntil": 1798842801497,
+          "repeatsByEpisode": {},
+          "sessionCount": 0
+        },
+        "driftPhase": "DRIFTED",
+        "created": 0,
+        "badge": "ON",
+        "notifications": [
+          "fb.start.0440b6a5-204b-4822-ad97-8d35a9a380f7"
+        ]
+      }
+    },
+    {
+      "name": "FR-I11 (the control): with the mute lifted and nothing else changed, the same drift gets its check-in on the next tick",
+      "pass": true,
+      "detail": {
+        "reply": {
+          "id": "e2e-alerts-23",
+          "ok": true,
+          "data": {
+            "mutedUntil": null
+          }
+        },
+        "waitedMs": 20061,
+        "policy": {
+          "deliveredAt": [
+            1798842081517
+          ],
+          "lastDeliveredAt": 1798842081517,
+          "level": 1,
+          "repeatsByEpisode": {
+            "fc421e49-e352-4548-a522-a82b5c1bc5de": 1
+          },
+          "sessionCount": 1
+        },
+        "created": 1,
+        "badge": "?"
+      }
+    },
+    {
+      "name": "FR-I5: the notification's second button runs the real listener and the product refuses it rather than recording something it cannot act on",
+      "pass": true,
+      "detail": {
+        "dispatched": {
+          "dispatched": true
+        },
+        "record": {
+          "sessionId": "0440b6a5-204b-4822-ad97-8d35a9a380f7",
+          "id": "a2c835c3-571c-4593-9a58-4b1661c51868",
+          "episodeId": "fc421e49-e352-4548-a522-a82b5c1bc5de",
+          "level": 1,
+          "createdAt": 1798842081496,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FR-I5: clicking Back to task in the panel records the response against that intervention",
+      "pass": true,
+      "detail": {
+        "click": {
+          "clicked": true,
+          "found": true
+        },
+        "record": {
+          "sessionId": "0440b6a5-204b-4822-ad97-8d35a9a380f7",
+          "id": "a2c835c3-571c-4593-9a58-4b1661c51868",
+          "episodeId": "fc421e49-e352-4548-a522-a82b5c1bc5de",
+          "level": 1,
+          "createdAt": 1798842081496,
+          "deliveredVia": [
+            "badge",
+            "panel",
+            "notification"
+          ],
+          "response": "back",
+          "respondedAt": 1798842087575
+        },
+        "activeTab": 1864408655,
+        "relevantTab": 1864408655
+      }
+    },
+    {
+      "name": "FR-R2: the response brought the last RELEVANT tab back to the front",
+      "pass": true,
+      "detail": {
+        "activeTab": 1864408655,
+        "relevantTab": 1864408655
+      }
+    },
+    {
+      "name": "FR-I5 / D-079: the notification's first button reaches the same responder as the panel's — it acts again, and the FIRST answer is left standing",
+      "pass": true,
+      "detail": {
+        "dispatched": {
+          "dispatched": true
+        },
+        "movedAway": 1864408656,
+        "refocused": 1864408655,
+        "irrelevantTab": 1864408656,
+        "relevantTab": 1864408655,
+        "before": 1798842087575,
+        "after": 1798842087575
+      }
+    },
+    {
+      "name": "privacy: no page title, URL, path or port appears ANYWHERE the product stores — local, session, SessionRecords, segments and InterventionRecords",
+      "pass": true,
+      "detail": {
+        "found": [],
+        "swept": {
+          "sessions": 0,
+          "segments": 4,
+          "interventions": 1
+        }
+      }
+    },
+    {
+      "name": "privacy: the hosts this run visited appear ONLY in the fields DATA_MODEL designates for them (segment.host, pending.host, the allowlist) and nowhere else",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "privacy (the day's first new surface): an InterventionRecord carries no host and no title — not as a field, not in any value (DATA_MODEL §2)",
+      "pass": true,
+      "detail": {
+        "records": 1,
+        "keys": [
+          "createdAt",
+          "deliveredVia",
+          "episodeId",
+          "id",
+          "level",
+          "respondedAt",
+          "response",
+          "sessionId"
+        ]
+      }
+    },
+    {
+      "name": "privacy (the day's second new surface): the words of every check-in notification carry the task label and nothing else about the page — no host, no title, no URL",
+      "pass": true,
+      "detail": {
+        "swept": 1,
+        "sample": "Looks like we've drifted away from Linear algebra problem set. Ready to continue?"
+      }
+    },
+    {
+      "name": "session M: the session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-24",
+        "ok": true
+      }
+    },
+    {
+      "name": "prefs (session D, strict, SOUND OFF, overlay on): prefs.get reads every written value back — a rejected write fails here, not later",
+      "pass": true,
+      "detail": {
+        "wrote": {
+          "driftThresholdSec": 60,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          },
+          "sound": {
+            "enabled": false,
+            "tone": "chime",
+            "volume": 0.5
+          }
+        },
+        "readBack": {
+          "driftThresholdSec": 60,
+          "overlay": {
+            "enabled": true,
+            "countdownSec": 5,
+            "showTaskLabel": false
+          },
+          "sound": {
+            "enabled": false,
+            "tone": "chime",
+            "volume": 0.5
+          }
+        },
+        "privateNotifications": false,
+        "quietHours": null
+      }
+    },
+    {
+      "name": "session D (the fixture, not the product): `prefs.sound.enabled` is really false where the worker reads it — in the worker's own `storage.local`, after the wait `onChanged` needs — because a fixture that only renames the expected string asserts a sentence the product will not say",
+      "pass": true,
+      "detail": {
+        "soundInWorker": {
+          "enabled": false,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      }
+    },
+    {
+      "name": "D-114 / D-115: a STRICT session whose sound is switched off, with the overlay on, is told `sound_disabled` — exactly one sentence added, the sound's — and it reaches the panel in the bank's own words (“Check-in sounds are turned off, so that check-in arrived without one.”)",
+      "pass": true,
+      "detail": {
+        "before": [],
+        "after": [
+          "sound_disabled"
+        ],
+        "added": [
+          "sound_disabled"
+        ],
+        "panel": [
+          "Check-in sounds are turned off, so that check-in arrived without one."
+        ],
+        "sessionCount": 0,
+        "soundInWorker": {
+          "enabled": false,
+          "tone": "chime",
+          "volume": 0.5
+        }
+      }
+    },
+    {
+      "name": "D-117 (the TIMING the gate fix changed, not just the wording): that sentence is standing before this session has delivered anything — `sessionCount` is 0 — so the sound-off user is warned BEFORE their first check-in, where under the old top-rung gate they heard nothing until a rung-2 repeat had already arrived as rung 1",
+      "pass": true,
+      "detail": {
+        "sessionCount": 0,
+        "notices": [
+          "sound_disabled"
+        ]
+      }
+    },
+    {
+      "name": "session D: that session stops cleanly",
+      "pass": true,
+      "detail": {
+        "id": "e2e-alerts-28",
+        "ok": true
+      }
+    },
+    {
+      "name": "the harness leaves no key of its own behind in the extension's storage",
+      "pass": true,
+      "detail": [
+        "diag.boot",
+        "ui.snapshot"
+      ]
+    },
+    {
+      "name": "no panel command went unanswered during the run",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "the panel page threw nothing during the run",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "skips": [
+    {
+      "name": "a real click on a notification button",
+      "reason": "Chrome exposes no way to click a notification button from a test. The real listener registered by src/shell/sw.ts is run instead, through chrome.notifications.onButtonClicked.dispatch inside the worker (probed as available in this Chrome): the listener, the responder, the InterventionRecord write and the tab focus are all real; only the click itself is synthesized."
+    },
+    {
+      "name": "Alt+Shift+M (the mute-and-pause shortcut)",
+      "reason": "chrome.commands has no programmatic trigger, so the key press itself is an owner check (tests/manual/OWNER_CHECKS.md). The command it sends, mute.set, is covered above through the router."
+    },
+    {
+      "name": "what a user sees at intervention level 3",
+      "reason": "ADR-0009 replaced the integer ceiling with a per-decision channel set: here that set is `BASE_CHANNELS` plus `sound`, with no `overlay`, because the host permission and the overlay preference are both off in this profile — so rung 3 clamps and rung 3 alone. Level 2 IS delivered here from Day 17 and is asserted above; the level-3 delivery is driven in `tests/e2e/overlay.mjs`, on a variant build whose manifest grants the host patterns at install. The level-3 decision is unit-tested; its delivery cannot exist in this profile (ALERT_SPEC §6)."
+    },
+    {
+      "name": "whether the check-in sound can actually be HEARD (AUDIO_SPEC §6, FEASIBILITY M7)",
+      "reason": "A test cannot hear anything, and AUDIO_SPEC §6 says so in those words: “`ok: true` from the audio API does not prove the user heard it”. What this run establishes is the chain up to the speaker — the offscreen document created with reason AUDIO_PLAYBACK, the `fb.sound.play` message reaching it, a reply whose `contextState` is `running`, and `deliveredVia` naming `\"sound\"` off the back of that answer. Whether it is audible, whether it is gentle enough at the default volume, and SD-11's re-test of M7 run 1's unexplained first-beep miss are owner checks, and §6 puts them on the owner list on day one rather than folding them into a pass count. Day 16 is the argument for keeping them apart: it shipped an overlay that mounted correctly, reported success, and lived eight milliseconds."
+    },
+    {
+      "name": "real OS suppression of a notification (FR-I10's `failed` outcome)",
+      "reason": "Notifications are created successfully in this headless profile, and nothing exposed to a test can make Chrome refuse one, so the `failed` branch — no cap spent, the notifications_unavailable notice — is unit-tested only (ALERT_SPEC §6)."
+    }
+  ],
+  "errors": [],
+  "notes": [
+    "chrome.idle.queryState really answered \"idle\" in this browser, so attention would have been IDLE for the whole run and DRIFT_SPEC §2 / D-006 would have paused the accumulator. The harness supplies that one platform signal (D-063, extended to the onStateChanged path — see the header); the clock, the classifier, the reducer, the drift arithmetic and the cooldown arithmetic are all real.",
+    "AC-08 is covered here with a ONE-MINUTE break, not §7.4's ten minutes, and with the cooldown also running. The `not_active` silence is therefore not isolated. Isolating it needs a session whose cooldown has expired and whose caps are not spent at the moment the break covers — about four more minutes of wall clock — and is worth adding if §7.4 is to be claimed in full.",
+    "THE HOURLY CARRY AT SESSION C'S START (ADR-0010), measured rather than assumed: deliveredAt [] against maxPerHour 1. Empty is what the delete-all above is for. A NON-empty value here means this session's hourly cap was spent before its first check-in was decided, and every AC-06 check below then fails for that reason rather than for the cooldown's — which is how this was found: three runs on 2027-01-01 measured one delivery carried from session R, and fourteen checks failed behind it.",
+    "WHICH limit refused the second check-in cannot be read from outside the product: `decideAlert` names every silence (§1.2) but nothing persists the reason, so `cooldown`, `session_cap` and `hourly_cap` are indistinguishable in storage, in the snapshot and in the diag. The attribution above is by ELIMINATION (cooldown expired, episode repeats not spent, not muted, still DRIFTED and ACTIVE) plus the control below, which lifts only the caps. Named as such rather than claimed.",
+    "FOUND WHILE RETARGETING THIS FILE, and the reason for the delete-all between sessions R and C: SESSION C COULD ONLY DELIVER ITS FIRST CHECK-IN WHILE THE HOURLY CARRY HAPPENED TO BE EMPTY, and on this tree it no longer is. ADR-0010's `carriedPolicy` builds a new session's `deliveredAt` from the InterventionRecords of every SessionRecord that ended inside the hour; session R ends about four minutes before session C starts, having delivered once; session C's caps are `maxPerHour: 1`. MEASURED three times on 2027-01-01 — once with a short extra session between the two, once with this file's own two extra swEval calls there, and once with NOTHING of this retarget's in that window — session C's policy at start read `deliveredAt: [<session R's delivery>]` with `sessionCount: 0`, no check-in arrived in 150 s, and fourteen checks failed behind it. The UNMODIFIED Day 16 file, run against the same dist, fails the same fourteen checks, so this is the tree and not the retarget. The Day 15 runs recorded `deliveredAt: []` even at SESSION M's start, after three deliveries inside twenty minutes, so the carry was empty for every session of those runs and this file had never been exercised against a working one. The carry itself is ADR-0010 as written; what was fragile was this file's assumption. Not fixed by moving `maxPerHour`, which is a Day 15 contract and the architect's to set: the hour is cleared with the product's own Delete all data, which is what overlay.mjs does between its sessions for exactly this reason."
+  ]
+}
+note: chrome.idle.queryState really answered "idle" in this browser, so attention would have been IDLE for the whole run and DRIFT_SPEC §2 / D-006 would have paused the accumulator. The harness supplies that one platform signal (D-063, extended to the onStateChanged path — see the header); the clock, the classifier, the reducer, the drift arithmetic and the cooldown arithmetic are all real.
+note: AC-08 is covered here with a ONE-MINUTE break, not §7.4's ten minutes, and with the cooldown also running. The `not_active` silence is therefore not isolated. Isolating it needs a session whose cooldown has expired and whose caps are not spent at the moment the break covers — about four more minutes of wall clock — and is worth adding if §7.4 is to be claimed in full.
+note: THE HOURLY CARRY AT SESSION C'S START (ADR-0010), measured rather than assumed: deliveredAt [] against maxPerHour 1. Empty is what the delete-all above is for. A NON-empty value here means this session's hourly cap was spent before its first check-in was decided, and every AC-06 check below then fails for that reason rather than for the cooldown's — which is how this was found: three runs on 2027-01-01 measured one delivery carried from session R, and fourteen checks failed behind it.
+note: WHICH limit refused the second check-in cannot be read from outside the product: `decideAlert` names every silence (§1.2) but nothing persists the reason, so `cooldown`, `session_cap` and `hourly_cap` are indistinguishable in storage, in the snapshot and in the diag. The attribution above is by ELIMINATION (cooldown expired, episode repeats not spent, not muted, still DRIFTED and ACTIVE) plus the control below, which lifts only the caps. Named as such rather than claimed.
+note: FOUND WHILE RETARGETING THIS FILE, and the reason for the delete-all between sessions R and C: SESSION C COULD ONLY DELIVER ITS FIRST CHECK-IN WHILE THE HOURLY CARRY HAPPENED TO BE EMPTY, and on this tree it no longer is. ADR-0010's `carriedPolicy` builds a new session's `deliveredAt` from the InterventionRecords of every SessionRecord that ended inside the hour; session R ends about four minutes before session C starts, having delivered once; session C's caps are `maxPerHour: 1`. MEASURED three times on 2027-01-01 — once with a short extra session between the two, once with this file's own two extra swEval calls there, and once with NOTHING of this retarget's in that window — session C's policy at start read `deliveredAt: [<session R's delivery>]` with `sessionCount: 0`, no check-in arrived in 150 s, and fourteen checks failed behind it. The UNMODIFIED Day 16 file, run against the same dist, fails the same fourteen checks, so this is the tree and not the retarget. The Day 15 runs recorded `deliveredAt: []` even at SESSION M's start, after three deliveries inside twenty minutes, so the carry was empty for every session of those runs and this file had never been exercised against a working one. The carry itself is ADR-0010 as written; what was fragile was this file's assumption. Not fixed by moving `maxPerHour`, which is a Day 15 contract and the architect's to set: the hour is cleared with the product's own Delete all data, which is what overlay.mjs does between its sessions for exactly this reason.
+SKIPPED: a real click on a notification button — Chrome exposes no way to click a notification button from a test. The real listener registered by src/shell/sw.ts is run instead, through chrome.notifications.onButtonClicked.dispatch inside the worker (probed as available in this Chrome): the listener, the responder, the InterventionRecord write and the tab focus are all real; only the click itself is synthesized.
+SKIPPED: Alt+Shift+M (the mute-and-pause shortcut) — chrome.commands has no programmatic trigger, so the key press itself is an owner check (tests/manual/OWNER_CHECKS.md). The command it sends, mute.set, is covered above through the router.
+SKIPPED: what a user sees at intervention level 3 — ADR-0009 replaced the integer ceiling with a per-decision channel set: here that set is `BASE_CHANNELS` plus `sound`, with no `overlay`, because the host permission and the overlay preference are both off in this profile — so rung 3 clamps and rung 3 alone. Level 2 IS delivered here from Day 17 and is asserted above; the level-3 delivery is driven in `tests/e2e/overlay.mjs`, on a variant build whose manifest grants the host patterns at install. The level-3 decision is unit-tested; its delivery cannot exist in this profile (ALERT_SPEC §6).
+SKIPPED: whether the check-in sound can actually be HEARD (AUDIO_SPEC §6, FEASIBILITY M7) — A test cannot hear anything, and AUDIO_SPEC §6 says so in those words: “`ok: true` from the audio API does not prove the user heard it”. What this run establishes is the chain up to the speaker — the offscreen document created with reason AUDIO_PLAYBACK, the `fb.sound.play` message reaching it, a reply whose `contextState` is `running`, and `deliveredVia` naming `"sound"` off the back of that answer. Whether it is audible, whether it is gentle enough at the default volume, and SD-11's re-test of M7 run 1's unexplained first-beep miss are owner checks, and §6 puts them on the owner list on day one rather than folding them into a pass count. Day 16 is the argument for keeping them apart: it shipped an overlay that mounted correctly, reported success, and lived eight milliseconds.
+SKIPPED: real OS suppression of a notification (FR-I10's `failed` outcome) — Notifications are created successfully in this headless profile, and nothing exposed to a test can make Chrome refuse one, so the `failed` branch — no cap spent, the notifications_unavailable notice — is unit-tested only (ALERT_SPEC §6).
+checks: 98/98, skips: 5
+ALERTS_EXIT=0

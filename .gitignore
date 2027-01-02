@@ -10,6 +10,11 @@ coverage/
 !.env.example
 .DS_Store
 *.log
+# Except the kept e2e acceptance evidence: the READMEs in these directories cite these runs as
+# the measurement of record, and `*.log` silently kept every one of them out of the repository
+# from Day 16 until Day 17 noticed (D-136). A document that cites evidence the repository does
+# not contain is the same fault this project spent Day 17 on.
+!project-management/SESSION_LOGS/**/*.log
 .vite/
 playwright-report/
 test-results/

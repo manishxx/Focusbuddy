@@ -1,0 +1,76 @@
+ok    the service worker's chrome bindings came up
+ok    hardening resolved, which is OVERLAY_SPEC §2's fourth condition — a failed `setAccessLevel` would drop `overlay` from every channel set and make inject.ts's guard 1 refuse every injection, so every overlay assertion below would measure a clamp
+ok    the rig mounted the REAL built overlay.js by the product's own two calls, into the isolated world
+ok    the overlay is on the page, inside a CLOSED shadow root, rendering the bank's own words
+ok    §8.9 / D-095 (BLOCKING): page script in the MAIN world cannot see `document.fbOverlayConfig` — not by `in`, not by reading it, not by its descriptor, not through Reflect.ownKeys, not through for…in
+ok    control: the same MAIN-world reader DOES see an expando the page sets itself, and the isolated world does NOT — so the check above reports isolation rather than a reader that cannot read
+ok    §8.9: the nonce appears nowhere the page can reach — not in the DOM, not on `window`, not in web storage or cookies, not on the host element or its attributes
+ok    §8.9: the shadow root is closed to page script, so the page cannot read what the overlay renders through it either
+ok    §8.9: a page's own assignment to `document.fbOverlayConfig` mounts nothing — it writes a plain property in the page's own world and the real overlay is untouched
+ok    §8.4 / T8: every event the PAGE can dispatch at the overlay changes nothing — no overlay.response is sent and the overlay is still up
+ok    the button the synthetic events were aimed at is really there, with a real box on screen
+ok    control for §8.4: a click the BROWSER generated at that same button sends exactly one overlay.response carrying `continue` — so the check above is not passing because the button is dead
+ok    §8.6 / AC-10 (content-script context): for the whole life of an overlay — mount, countdown, synthetic events, a trusted answer and teardown — the page the overlay lives in asked the network for nothing but its own document
+ok    §8.6: the content-script context really existed in that page, so the sweep above swept something — Chrome reports an ISOLATED world owned by this extension
+ok    control for §8.6: a fetch the harness makes from inside that same isolated world IS caught by this observer and IS seen by the local server — a broken observer fails here instead of passing the sweep above
+ok    §8.1 / AC-05: the countdown shows the CONFIGURED seconds, not the default — 7 was asked for and 7 is rendered
+ok    §8.1 / AC-05 / D-092: a trusted click DURING the countdown is acted on — the overlay's own break chooser opens, and no response is sent, so the countdown is a display and not a gate
+ok    §8.1 / D-092: the countdown really counts down, and AT ZERO the line becomes overlay.countdownDone — "Ready when you are." — and the overlay STAYS UP
+ok    §8.1 / AC-05 / T13: a trusted Escape dismisses the overlay at once and sends `dismissed` — the escape hatch exists and works after the countdown has finished
+ok    §8.6 / OVERLAY_SPEC §1.3: with showTaskLabel off, nothing the overlay rendered names the page or the task — the generic title is what reached the page's DOM
+ok    §8.5 / T9 (the browser fact): with the document replaced between the two calls, call 2 aimed at call 1's documentId FAILS — Chrome refuses the target outright — and the new document has no overlay in it
+ok    §7.1 / T19: a page element at the maximum z-index covering the whole viewport takes neither the hit test nor a trusted click at the overlay's button — the top layer holds (Day 05's probe, re-measured, and now with a real click)
+ok    §7.1 (not measured before): an ancestor `filter` on <html> does not erase the overlay — the overlay's button is still the hit target and the screen still changes when it is taken away, while the page's own content is filtered away
+ok    §7.1 (not measured before): an ancestor `opacity` on <html> does not erase it either, by the same two measurements
+ok    control for §7.1: on a page with no hostile CSS at all, the same two measurements say the same thing — so the three above are not reporting a measurement that always passes
+ok    §7.1: with the page's own modal dialog already open AND a max-z-index cover over it, the overlay's button is still the hit target — on this Chrome `showModal()` does not throw, so the top-layer path, not the fallback, is what ran
+ok    the session is built from a real parse of a real sentence
+ok    prefs (session S, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    variance 1, asserted rather than assumed: the variant build really holds the host permission for the page this run drifts to, through chrome.permissions.contains — the same call inject.ts makes
+ok    session S: a Strict session starts from the panel
+FAIL  D-098/D-101: with the overlay switched on, the permission held, and this session's own ladder provably reaching rung 3, NO ladder notice is raised at session start — the path D-101 says must not break
+ok    session S: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session S: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session S: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    session S: the drifted tab is drivable, so the overlay can be observed where it lands
+ok    session S: the first check-in of the Strict session is delivered and counted
+ok    session S: the repeat Strict decides at rung 2 arrives, and is delivered at level 1 — no build has a sound, so rung 2 clamps (ADR-0009)
+ok    §8.1 / AC-05 (the decision): with the overlay switched on and the host permission held, the third check-in of a Strict episode is decided at rung 3 and NOT clamped — the two repeats before it were delivered at level 1 and this one at level 3
+ok    §8.1 / AC-05: the third check-in of a Strict episode really is decided at level 3 and the overlay really goes onto the drifted page — the host element appears in that page's own DOM, observed by the page itself
+ok    §8.10 / D-088 / D-093: the level-3 record names the channel that carried it — `deliveredVia` contains "overlay" because the overlay really ran, and the notification beside it
+ok    §8.9 on the REAL path: the overlay the service worker injected mounted through the setter — which is the only route call 2 has — and the page it mounted in still cannot see `document.fbOverlayConfig`
+FAIL  §8.1 / AC-05 / D-092: the overlay a real level-3 delivery put on the page is STILL THERE once the intervention has been confirmed — it waits for the user ("Ready when you are.") rather than vanishing with its own delivery
+ok    session S: the session stops cleanly
+ok    session S → N: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session N, strict, overlay on): prefs.get reads every written value back — a rejected write fails here, not later
+ok    variance 6: the harness can open T9's window deliberately — a wrapper that navigates the tab after call 1 and before call 2, with the real executeScript called through
+ok    session N: a Strict session starts
+ok    session N: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session N: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session N: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    §8.5: the race really happened — call 1 returned a documentId, the harness replaced the document, and call 2 then ran against a document that was gone (and Chrome rejected it by name)
+ok    §8.5 / T9 / B-017 H2: the intervention whose overlay lost the race is recorded `dismissed` — and the overlay is nowhere, so call 2 landed in call 1's document or in nothing, never in the new one
+ok    §8.5: exactly one dismissal is recorded for it — `recordDismissal` refuses a record that already carries a response, so whichever of the two paths arrives second writes nothing
+ok    §8.5: no stale `overlay.pending` is left behind — the nonce for an overlay that never mounted is forgotten, so nothing can be answered against it later
+ok    §8.5 / §9: the shell recorded the race with its own code, and the user is told nothing about it because `dismissed` is the outcome they already see
+ok    §8.10: the record for an overlay that never ran does NOT claim the channel — `deliveredVia` names the notification and not the overlay
+ok    session N: the session stops cleanly
+ok    session N → Q: the product's own Delete all data emptied the stores and the worker came back, so the next session's hourly cap starts from nothing rather than from the last session's deliveries (ADR-0010's carry)
+ok    prefs (session Q, strict, overlay off): prefs.get reads every written value back — a rejected write fails here, not later
+ok    session Q: a Strict session starts with the overlay switched off
+ok    §8.2 / AC-24 / D-098 / D-102: a Strict session whose overlay is switched off is told the sentence it can ACT on — `overlay_disabled`, not the sound's — as soon as the session exists
+ok    session Q: the session starts on_task on the relevant page, with attention ACTIVE_INPUT
+ok    session Q: the page the drift is about really is LIKELY_IRRELEVANT to the classifier
+ok    session Q: DRIFTED is reached past the drift floor, with attention still ACTIVE_INPUT
+ok    §8.2 / AC-24: the rung-3 check-in of a session that cannot host an overlay CLAMPS — its third repeat, which Strict's ladder decides at rung 3, is delivered at level 1 with no overlay anywhere
+ok    §8.2 / AC-24: it still delivers — three notifications were really created, three records were written, the cap was spent three times, and no overlay was ever put on a page
+ok    §8.2: every one of those records is honest about what carried it — level 1, `deliveredVia` naming the notification, and never the overlay
+ok    §8.2 / D-101: ONE ladder sentence for the whole session — the clamp site stays silent while `overlay_disabled` is already standing, so the panel does not also carry the sound's notice, which the user could do nothing about
+ok    session Q: the session stops cleanly
+ok    §8.6 / AC-16: nothing the overlay ran against is persisted — no page title, no URL, no path, no port anywhere the product stores, across storage.local, storage.session, SessionRecords, segments and InterventionRecords
+ok    §8.6: the overlay's own words reached the page and not storage — with showTaskLabel off the task label never entered a page's DOM, and the nonce the rig minted is in no store
+ok    the harness leaves no key of its own behind in the extension's storage
+ok    no panel command went unanswered during the run
+ok    the panel page threw nothing during the run
+ok    the ACTIVE_INPUT signal the drift rule needs was supplied for the whole run, on both paths the shell reads it from
+EXIT=1
