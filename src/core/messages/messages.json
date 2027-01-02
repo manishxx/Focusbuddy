@@ -236,6 +236,12 @@
     "settings.overlayCountdown": "Countdown shown on the reminder",
     "settings.overlayShowTask": "Include the task name on the reminder",
     "settings.overlayShowTaskHelp": "The site can read anything the reminder shows, so the task name is left off by default.",
+    "settings.soundEnable": "Play a sound with check-ins",
+    "settings.soundTone": "Sound played on the check-in",
+    "settings.soundVolume": "How loud the sound is",
+    "label.toneChime": "Chime",
+    "label.toneSoft": "Soft",
+    "label.toneBell": "Bell",
     "label.seconds": "{count} seconds"
   }
 }
