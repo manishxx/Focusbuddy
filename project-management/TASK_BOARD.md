@@ -148,7 +148,7 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       product's rather than the test's. **Gentle must stay silent** (D-102 is my own earlier error of
       claiming otherwise), and `undeterminedChannels()`'s subtraction must stay intact or B-024 comes
       back from the other side
-- [ ] D17-C4 **D-116** — the two e2e suites whose contracts Day 17 replaces: `overlay.mjs`'s sixth
+- [x] D17-C4 **D-116** — the two e2e suites whose contracts Day 17 replaces: `overlay.mjs`'s sixth
       named skip becomes a real check (no ladder notice at all once the sound exists, exactly as D-113
       predicted), and `alerts.mjs`'s level-2 assertions, written around a rung 2 that always clamped.
       **The fixtures need the sound preference set, not just the code renamed** — after D-114 the
@@ -160,8 +160,8 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       extraction bought is that its decision is now two named accessors, so moving the decision (not
       the write) would be small and tested. Where the boundary goes is a design call, not an
       implementer's to make unasked — **Day 18**
-- [ ] D17-C1 independent review — **not the implementer** (rule 2)
-- [ ] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
+- [x] D17-C1 independent review — **not the implementer** (rule 2)
+- [x] D17-C2 unit tests, and the e2e: `e2e:overlay`'s sixth skip becomes a real check, because a
       build with a sound has no hole at rung 2 (D-113); plus `e2e:alerts`' level-2 clamp assertions,
       which change meaning the moment the clamp stops happening
 - [ ] D17-C3 owner checks: **re-test M7 run 1's unexplained first-beep miss** (SD-11 assigns this to
@@ -169,9 +169,17 @@ down. See [AUDIO_SPEC.md](../docs/AUDIO_SPEC.md) v1.1 and
       implementer showed the check as first written could not answer its own question** — M7 run 2
       varied duration, fade, pitch and gap at once, so two experiments now vary one thing each and
       record *which position* in the run was missed, not how many (AUDIO_SPEC §6)
-- [ ] D17-C5 the tone selector and volume slider. `prefs.sound.tone` and `prefs.sound.volume` have
+- [x] D17-C5 **brought forward by the independent review (D-131), and it was the *enable toggle* — which this row never named — that mattered.** The tone selector and volume slider. `prefs.sound.tone` and `prefs.sound.volume` have
       existed since Day 03 and are reachable from **no UI** — a gap that predates today but which the
       new sample button makes visible: the user can hear the chime and has no way to choose the bell
+- [x] D17-C6 **D-134** — the coverage gate now measures the options page. `perFile: 80` cannot protect
+      a file absent from `include`, and `src/ui/options/**` was absent, so `Overlay.tsx` has been
+      unmeasured since Day 16. Both files measured before the gate changed (88.88 % and 98.36 %),
+      because adding one below the threshold would have put a red `npm run ci` on `main`
+- [ ] D17-C7 → **Day 18**: `Sound.tsx`'s tests now sit in two directories — `tests/unit/audio/options.test.tsx`
+      from Session B and `tests/unit/ui/sound.test.tsx` from Session C. Both are live and two of the
+      day's negative controls surfaced failures in the older one. The UI implementer judged
+      consolidation above its scope, which was right; it is a tidy, not an end-of-day change (D-135)
 
 > **What Day 17 dissolves rather than patches.** `"sound"` has been absent from every shipped channel
 > set since Day 03, and that single fact is behind three Day 16 defects: B-015 (the ladder notice
